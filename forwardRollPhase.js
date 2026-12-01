@@ -1,10 +1,10 @@
 
 /* =========================================================
-   forwardRollPhase.js Ver1.9
+   forwardRollPhase.js Ver2.1
    台上前転専用・動作フェーズ検出
 
-   Ver1.9 変更点
-   ・Ver1.8の既存機能を維持
+   Ver2.1 変更点
+   ・Ver1.9の既存機能を維持
    ・ロイター板の画像検出は使用しない
    ・開脚跳びphase.jsの踏切検出の考え方を応用
    ・足首の上下動を重視（重み5）
@@ -19,7 +19,7 @@
 (function () {
     "use strict";
 
-    const VERSION = "2.0";
+    const VERSION = "2.1";
 
     let lastForwardRollPhaseResult = null;
 
@@ -731,7 +731,7 @@
     // xは右方向がプラス
     // -----------------------------------------------------
 
-   
+
 function detectTakeOff(
     features,
     hipValues,
@@ -753,9 +753,12 @@ function detectTakeOff(
     const candidateDiagnostics = [];
     const eligibleCandidates = [];
 
+    // y座標は下方向がプラス
+    // したがって、沈み込みはプラス、上昇はマイナス
+    const VELOCITY_THRESHOLD = 0.00015;
+
     for (let i = searchStart; i <= searchEnd; i++) {
         const previous = i - 1;
-        const next = i + 1;
 
         const ankleMove =
             Number.isFinite(ankleValues[i]) &&
@@ -775,8 +778,7 @@ function detectTakeOff(
                 ? hipXValues[i] - hipXValues[previous]
                 : null;
 
-        // y座標は下方向がプラス
-        // 2フレーム後に上がっていれば上昇
+        // 踏切後2フレームの上昇量
         const leftRise =
             Number.isFinite(leftAnkleValues[i]) &&
             Number.isFinite(leftAnkleValues[i + 2])
@@ -795,6 +797,51 @@ function detectTakeOff(
                 ? hipValues[i] - hipValues[i + 2]
                 : null;
 
+        // 踏切前2フレームの平均速度
+        const leftPreVelocity =
+            getSegmentVelocity(
+                leftAnkleValues,
+                i - 2,
+                i
+            );
+
+        const rightPreVelocity =
+            getSegmentVelocity(
+                rightAnkleValues,
+                i - 2,
+                i
+            );
+
+        const hipPreVelocity =
+            getSegmentVelocity(
+                hipValues,
+                i - 2,
+                i
+            );
+
+        // 踏切後2フレームの平均速度
+        const leftPostVelocity =
+            getSegmentVelocity(
+                leftAnkleValues,
+                i,
+                i + 2
+            );
+
+        const rightPostVelocity =
+            getSegmentVelocity(
+                rightAnkleValues,
+                i,
+                i + 2
+            );
+
+        const hipPostVelocity =
+            getSegmentVelocity(
+                hipValues,
+                i,
+                i + 2
+            );
+
+        // 踏切後の上昇判定
         const leftRising =
             Number.isFinite(leftRise) &&
             leftRise >= CONFIG.TAKEOFF_MIN_RISE;
@@ -807,12 +854,56 @@ function detectTakeOff(
             Number.isFinite(hipRise) &&
             hipRise >= CONFIG.TAKEOFF_MIN_RISE;
 
+        // 踏切前の沈み込み判定
+        const leftSinking =
+            Number.isFinite(leftPreVelocity) &&
+            leftPreVelocity >= VELOCITY_THRESHOLD;
+
+        const rightSinking =
+            Number.isFinite(rightPreVelocity) &&
+            rightPreVelocity >= VELOCITY_THRESHOLD;
+
+        const hipSinking =
+            Number.isFinite(hipPreVelocity) &&
+            hipPreVelocity >= VELOCITY_THRESHOLD;
+
+        // 踏切後の上昇速度判定
+        const leftPostRising =
+            Number.isFinite(leftPostVelocity) &&
+            leftPostVelocity <= -VELOCITY_THRESHOLD;
+
+        const rightPostRising =
+            Number.isFinite(rightPostVelocity) &&
+            rightPostVelocity <= -VELOCITY_THRESHOLD;
+
+        const hipPostRising =
+            Number.isFinite(hipPostVelocity) &&
+            hipPostVelocity <= -VELOCITY_THRESHOLD;
+
         const risingCount = [
             leftRising,
             rightRising,
             hipRising
         ].filter(Boolean).length;
 
+        const sinkingCount = [
+            leftSinking,
+            rightSinking,
+            hipSinking
+        ].filter(Boolean).length;
+
+        const postRisingCount = [
+            leftPostRising,
+            rightPostRising,
+            hipPostRising
+        ].filter(Boolean).length;
+
+        // 沈み込みから上昇への切り替わり
+        const transitionDetected =
+            sinkingCount >= 1 &&
+            postRisingCount >= 1;
+
+        // 足首・腰・前方移動の基本スコア
         const ankleScore =
             Number.isFinite(ankleMove)
                 ? ankleMove * CONFIG.TAKEOFF_ANKLE_WEIGHT
@@ -832,26 +923,32 @@ function detectTakeOff(
         const movementScore =
             ankleScore + hipScore + forwardScore;
 
+        // 上昇・切り替わりを加点
         const candidateScore =
             movementScore +
             (leftRising ? 0.012 : 0) +
             (rightRising ? 0.012 : 0) +
-            (hipRising ? 0.016 : 0);
+            (hipRising ? 0.016 : 0) +
+            (transitionDetected ? 0.025 : 0);
 
         const forwardDetected =
             Number.isFinite(forwardMove) &&
             forwardMove >= CONFIG.TAKEOFF_MIN_FORWARD;
 
-        // 左右両足の上昇を必須条件にする
-        const bilateralRise =
-            leftRising && rightRising;
+        // 両足の上昇、または片足＋腰の上昇
+        const risingEvidence =
+            (leftRising && rightRising) ||
+            (leftRising && hipRising) ||
+            (rightRising && hipRising);
 
         const movementDetected =
             movementScore >= CONFIG.TAKEOFF_MIN_MOVEMENT;
 
+        // 沈み込みが明確でない場合も、
+        // 上昇と移動が確認できれば候補として残す
         const eligible =
             forwardDetected &&
-            bilateralRise &&
+            risingEvidence &&
             movementDetected;
 
         const diagnostic = {
@@ -866,12 +963,32 @@ function detectTakeOff(
             rightRise: round(rightRise),
             hipRise: round(hipRise),
 
+            leftPreVelocity: round(leftPreVelocity),
+            rightPreVelocity: round(rightPreVelocity),
+            hipPreVelocity: round(hipPreVelocity),
+
+            leftPostVelocity: round(leftPostVelocity),
+            rightPostVelocity: round(rightPostVelocity),
+            hipPostVelocity: round(hipPostVelocity),
+
+            leftSinking,
+            rightSinking,
+            hipSinking,
+
             leftRising,
             rightRising,
             hipRising,
 
+            leftPostRising,
+            rightPostRising,
+            hipPostRising,
+
+            sinkingCount,
             risingCount,
-            bilateralRise,
+            postRisingCount,
+
+            transitionDetected,
+            risingEvidence,
 
             ankleScore: round(ankleScore),
             hipScore: round(hipScore),
@@ -891,7 +1008,7 @@ function detectTakeOff(
         }
     }
 
-    // 候補を時間順に並べる
+    // 時間順に並べる
     eligibleCandidates.sort(
         (a, b) => a.index - b.index
     );
@@ -921,12 +1038,11 @@ function detectTakeOff(
         clusters.push(currentCluster);
     }
 
-    // 2候補以上連続するグループを優先
     const sustainedClusters = clusters.filter(
         cluster => cluster.length >= 2
     );
 
-    // 最初に現れた連続上昇区間を採用
+    // 最初に現れた連続候補を優先
     let selectedCluster = null;
 
     if (sustainedClusters.length > 0) {
@@ -935,7 +1051,7 @@ function detectTakeOff(
         selectedCluster = [eligibleCandidates[0]];
     }
 
-    // 最良候補は診断情報として別に保持
+    // 最大スコア候補は別に保存
     const bestCandidate =
         candidateDiagnostics.length > 0
             ? candidateDiagnostics.reduce(
@@ -949,7 +1065,7 @@ function detectTakeOff(
 
     if (!selectedCluster) {
         const event = missingEvent(
-            "左右両足の連続した上昇を確認できませんでした"
+            "踏切後の上昇と前方移動を十分に確認できませんでした"
         );
 
         event.searchStartIndex = searchStart;
@@ -964,12 +1080,15 @@ function detectTakeOff(
         event.selectedIndex = null;
         event.clusterLength = 0;
 
-        event.sinkingDetected = false;
+        event.sinkingDetected = null;
+        event.sinkingStatus = "判定不能";
         event.risingDetected = false;
+        event.transitionDetected = false;
         event.transitionJointCount = 0;
 
         event.diagnostics =
-            candidateDiagnostics.slice()
+            candidateDiagnostics
+                .slice()
                 .sort((a, b) =>
                     b.candidateScore - a.candidateScore
                 )
@@ -980,25 +1099,25 @@ function detectTakeOff(
         return event;
     }
 
-    // 連続区間の最初のフレームを選択
+    // 採用フレーム
     const selected = selectedCluster[0];
 
     const confidence = clamp(
         0.38 +
         Math.min(0.18, selected.movementScore * 0.20) +
-        Math.min(0.12, selectedCluster.length * 0.04),
+        Math.min(0.12, selectedCluster.length * 0.04) +
+        (selected.transitionDetected ? 0.05 : 0),
         0.35,
-        0.72
+        0.78
     );
 
     const event = makeEvent(
         features.map(f => f.frame),
         selected.index,
         confidence,
-        "左右両足の連続した上昇区間の開始位置から踏切候補を推定"
+        "踏切前後の上下動と前方移動から踏切候補を推定"
     );
 
-    // 最大スコア候補と選択フレームを分けて保存
     event.candidateIndex =
         bestCandidate ? bestCandidate.index : selected.index;
 
@@ -1015,9 +1134,22 @@ function detectTakeOff(
 
     event.clusterLength = selectedCluster.length;
 
-    event.sinkingDetected = false;
-    event.risingDetected = true;
-    event.transitionJointCount = selected.risingCount;
+    event.sinkingDetected =
+        selected.sinkingCount >= 1;
+
+    event.sinkingStatus =
+        selected.sinkingCount >= 1
+            ? "確認"
+            : "明確な沈み込みは未確認";
+
+    event.risingDetected =
+        selected.risingEvidence;
+
+    event.transitionDetected =
+        selected.transitionDetected;
+
+    event.transitionJointCount =
+        selected.postRisingCount;
 
     event.takeOffSignals = {
         ankleMove: selected.ankleMove,
@@ -1028,12 +1160,27 @@ function detectTakeOff(
         rightRise: selected.rightRise,
         hipRise: selected.hipRise,
 
+        leftPreVelocity: selected.leftPreVelocity,
+        rightPreVelocity: selected.rightPreVelocity,
+        hipPreVelocity: selected.hipPreVelocity,
+
+        leftPostVelocity: selected.leftPostVelocity,
+        rightPostVelocity: selected.rightPostVelocity,
+        hipPostVelocity: selected.hipPostVelocity,
+
+        leftSinking: selected.leftSinking,
+        rightSinking: selected.rightSinking,
+        hipSinking: selected.hipSinking,
+
         leftRising: selected.leftRising,
         rightRising: selected.rightRising,
         hipRising: selected.hipRising,
 
+        sinkingCount: selected.sinkingCount,
         risingCount: selected.risingCount,
-        bilateralRise: selected.bilateralRise,
+        postRisingCount: selected.postRisingCount,
+
+        transitionDetected: selected.transitionDetected,
 
         ankleScore: selected.ankleScore,
         hipScore: selected.hipScore,
@@ -1043,7 +1190,8 @@ function detectTakeOff(
     };
 
     event.diagnostics =
-        candidateDiagnostics.slice()
+        candidateDiagnostics
+            .slice()
             .sort((a, b) =>
                 b.candidateScore - a.candidateScore
             )
@@ -1755,16 +1903,42 @@ function detectTakeOff(
             ? handResult.event.index
             : -1;
 
-        // Ver1.9：踏切検出は着手候補に依存しない
-        const takeOff = detectTakeOff(
-            features,
-            hipValues,
-            kneeValues,
-            ankleValues,
-            leftAnkleValues,
-            rightAnkleValues,
-            hipXValues
-        );
+       
+// Ver2.1：踏切検出専用の未平滑化データ
+// 着地など、ほかの処理には従来の平滑化データを使用する
+const takeOffHipValues =
+    features.map(f => f.hip ? f.hip.y : null);
+
+const takeOffKneeValues =
+    features.map(f => f.knee ? f.knee.y : null);
+
+const takeOffAnkleValues =
+    features.map(f => f.ankle ? f.ankle.y : null);
+
+const takeOffLeftAnkleValues =
+    features.map(f =>
+        f.leftAnkle ? f.leftAnkle.y : null
+    );
+
+const takeOffRightAnkleValues =
+    features.map(f =>
+        f.rightAnkle ? f.rightAnkle.y : null
+    );
+
+const takeOffHipXValues =
+    features.map(f => f.hip ? f.hip.x : null);
+
+// 踏切検出は着手候補に依存しない
+const takeOff = detectTakeOff(
+    features,
+    takeOffHipValues,
+    takeOffKneeValues,
+    takeOffAnkleValues,
+    takeOffLeftAnkleValues,
+    takeOffRightAnkleValues,
+    takeOffHipXValues
+);
+
 
         const landing = detectLanding(
             features,
