@@ -2,11 +2,20 @@
 /*
  * forwardRollFeedback.js
  * 台上前転専用 AI評価コメント・動作特徴量表示
- * Ver2.0
+ * Ver2.1
+ *
+ * Ver2.1 追加機能
+ * ・踏切候補の検出状況を画面に表示
+ * ・踏切候補フレーム番号を表示
+ * ・踏切前後の動作判定情報を表示
+ * ・踏切検出失敗時の診断情報を表示
+ * ・既存の評価表示と特徴量表示を維持
  */
 
 (function () {
     "use strict";
+
+    const VERSION = "2.1";
 
     const ITEMS = [
         { key: "takeOff", label: "① 踏切" },
@@ -66,6 +75,10 @@
         ]
     };
 
+    // --------------------------------------------------------
+    // 基本表示処理
+    // --------------------------------------------------------
+
     function createElement(tag, text, className) {
         const element = document.createElement(tag);
 
@@ -90,10 +103,22 @@
         }
 
         if (typeof value === "object") {
-            return JSON.stringify(value);
+            return JSON.stringify(value, null, 2);
         }
 
         return String(value);
+    }
+
+    function addTextRow(target, label, value) {
+        const row = createElement("p");
+
+        row.style.cssText =
+            "margin:5px 0;font-size:13px;line-height:1.6;";
+
+        row.textContent =
+            label + "：" + formatValue(value);
+
+        target.appendChild(row);
     }
 
     function getItemStatus(item) {
@@ -114,11 +139,163 @@
     }
 
     // --------------------------------------------------------
+    // 診断情報の表示
+    // --------------------------------------------------------
+
+    function addDiagnosticBlock(target, title, value) {
+        const wrapper = createElement("div");
+
+        wrapper.style.cssText =
+            "margin:8px 0;padding:9px;" +
+            "background:#ffffff;border:1px solid #d6deea;" +
+            "border-radius:5px;";
+
+        wrapper.appendChild(
+            createElement("strong", title)
+        );
+
+        const content = createElement("pre");
+
+        content.style.cssText =
+            "white-space:pre-wrap;word-break:break-word;" +
+            "font-size:12px;line-height:1.5;" +
+            "margin:7px 0 0;";
+
+        content.textContent = formatValue(value);
+
+        wrapper.appendChild(content);
+        target.appendChild(wrapper);
+    }
+
+    function showTakeOffDiagnostics(target, phase) {
+        const section = createElement("section");
+
+        section.style.cssText =
+            "margin-top:18px;padding:12px;" +
+            "border:1px solid #d6a84b;border-radius:8px;" +
+            "background:#fffaf0;";
+
+        section.appendChild(
+            createElement("h3", "踏切検出・詳細診断")
+        );
+
+        if (!phase) {
+            section.appendChild(
+                createElement(
+                    "p",
+                    "フェーズ判定データが渡されていません。"
+                )
+            );
+
+            target.appendChild(section);
+            return;
+        }
+
+        addTextRow(
+            section,
+            "フェーズ判定バージョン",
+            phase.version
+        );
+
+        const detected = phase.detected || {};
+        const diagnostics = phase.diagnostics || {};
+        const takeOff = detected.takeOff || {};
+
+        addTextRow(
+            section,
+            "踏切イベント検出",
+            takeOff.detected === true ? "検出あり" : "検出なし"
+        );
+
+        addTextRow(
+            section,
+            "踏切イベントのフレーム",
+            takeOff.frame
+        );
+
+        addTextRow(
+            section,
+            "踏切イベントの配列インデックス",
+            takeOff.index
+        );
+
+        addTextRow(
+            section,
+            "踏切イベントの信頼度",
+            takeOff.confidence
+        );
+
+        addTextRow(
+            section,
+            "最良の踏切候補インデックス",
+            diagnostics.takeOffCandidateIndex
+        );
+
+        addTextRow(
+            section,
+            "最良の踏切候補スコア",
+            diagnostics.takeOffCandidateScore
+        );
+
+        addTextRow(
+            section,
+            "踏切前の沈み込み検出",
+            diagnostics.sinkingDetected
+        );
+
+        addTextRow(
+            section,
+            "腰の分析フレーム数",
+            diagnostics.hipFrameCount
+        );
+
+        if (diagnostics.takeOffSignals !== undefined) {
+            addDiagnosticBlock(
+                section,
+                "踏切の動作シグナル",
+                diagnostics.takeOffSignals
+            );
+        }
+
+        if (
+            Array.isArray(diagnostics.takeOffDiagnostics)
+        ) {
+            addDiagnosticBlock(
+                section,
+                "踏切候補の詳細一覧",
+                diagnostics.takeOffDiagnostics
+            );
+        }
+
+        if (
+            takeOff.detected !== true &&
+            diagnostics.takeOffCandidateIndex === undefined
+        ) {
+            section.appendChild(
+                createElement(
+                    "p",
+                    "踏切候補の詳細情報がありません。フェーズ判定側の診断情報を確認する必要があります。"
+                )
+            );
+        }
+
+        section.appendChild(
+            createElement(
+                "p",
+                "※候補スコアや検出情報は、動作を分析するための参考値です。実際の踏切動作は動画で確認してください。"
+            )
+        );
+
+        target.appendChild(section);
+    }
+
+    // --------------------------------------------------------
     // 動作特徴量の表示
     // --------------------------------------------------------
 
     function showMetrics(target, metricsResult) {
         const section = createElement("section");
+
         section.style.cssText =
             "margin-top:18px;padding:12px;" +
             "border:1px solid #b8cde5;border-radius:8px;";
@@ -173,6 +350,7 @@
                 metricsResult.metrics[definition.key];
 
             const card = createElement("div");
+
             card.style.cssText =
                 "margin:10px 0;padding:10px;" +
                 "background:#f5f8fc;border-radius:6px;";
@@ -202,6 +380,7 @@
                 const label = field[1];
 
                 const row = createElement("p");
+
                 row.style.cssText =
                     "margin:5px 0;font-size:13px;";
 
@@ -370,6 +549,9 @@
 
         target.appendChild(list);
 
+        // 踏切の詳細診断を追加
+        showTakeOffDiagnostics(target, result.phase);
+
         // 動作特徴量を追加表示
         showMetrics(target, result.metrics);
 
@@ -408,6 +590,10 @@
         target.appendChild(note);
     }
 
+    // --------------------------------------------------------
+    // クリア
+    // --------------------------------------------------------
+
     function clearForwardRollFeedback() {
         const target = document.getElementById("feedback");
 
@@ -417,11 +603,23 @@
         }
     }
 
-    window.showForwardRollFeedback = showForwardRollFeedback;
-    window.clearForwardRollFeedback = clearForwardRollFeedback;
+    // --------------------------------------------------------
+    // 外部公開
+    // --------------------------------------------------------
+
+    window.showForwardRollFeedback =
+        showForwardRollFeedback;
+
+    window.clearForwardRollFeedback =
+        clearForwardRollFeedback;
+
+    window.FORWARD_ROLL_FEEDBACK_VERSION =
+        VERSION;
 
     console.log(
-        "forwardRollFeedback.js Ver2.0 読み込み成功"
+        "forwardRollFeedback.js Ver" +
+        VERSION +
+        " 読み込み成功"
     );
 
 })();
