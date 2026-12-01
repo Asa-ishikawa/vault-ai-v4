@@ -1,7 +1,7 @@
 
 // ============================================================
 // 跳び箱AI採点システム
-// forwardRollMetrics.js Ver1.0
+// forwardRollMetrics.js Ver1.1
 //
 // 台上前転専用・動作特徴量分析
 //
@@ -17,6 +17,11 @@
 // ④ 腰・脚の通過
 // ⑤ 着地
 //
+// Ver1.1 修正点
+// ・跳び箱に対するY座標をbox.heightで正規化
+// ・stableVaultBoxの高さの有効性を確認
+// ・腰の軌道Y座標もbox.heightで正規化
+//
 // 注意
 // ・真横から撮影した2次元映像を前提とする
 // ・接触や支持力を確定するものではない
@@ -27,7 +32,7 @@
 
     "use strict";
 
-    const VERSION = "1.0";
+    const VERSION = "1.1";
 
     const CONFIG = {
         MIN_VISIBILITY: 0.35,
@@ -254,6 +259,10 @@
         );
     }
 
+    // --------------------------------------------------------
+    // 跳び箱情報
+    // --------------------------------------------------------
+
     function getBox(frame) {
 
         if (!frame || !frame.vaultBox) {
@@ -283,13 +292,34 @@
         };
     }
 
+    // --------------------------------------------------------
+    // 跳び箱を基準にした相対位置
+    //
+    // X方向：跳び箱の幅で正規化
+    // Y方向：跳び箱の高さで正規化
+    // --------------------------------------------------------
+
     function relativeToBox(point, box) {
 
         if (!point || !box) return null;
 
+        if (
+            !validNumber(box.width) ||
+            !validNumber(box.height) ||
+            box.width <= 0 ||
+            box.height <= 0
+        ) {
+            return null;
+        }
+
         return {
-            x: round((point.x - box.x) / box.width),
-            y: round((point.y - box.y) / box.width)
+            x: round(
+                (point.x - box.x) / box.width
+            ),
+
+            y: round(
+                (point.y - box.y) / box.height
+            )
         };
     }
 
@@ -377,6 +407,10 @@
         };
     }
 
+    // --------------------------------------------------------
+    // 安定した跳び箱基準位置
+    // --------------------------------------------------------
+
     function getStableBox(phase, frames) {
 
         const diagnosticBox =
@@ -389,7 +423,9 @@
             validNumber(diagnosticBox.x) &&
             validNumber(diagnosticBox.y) &&
             validNumber(diagnosticBox.width) &&
-            diagnosticBox.width > 0
+            validNumber(diagnosticBox.height) &&
+            diagnosticBox.width > 0 &&
+            diagnosticBox.height > 0
         ) {
             return {
                 x: diagnosticBox.x,
@@ -417,6 +453,15 @@
         const y = average("y");
         const width = average("width");
         const height = average("height");
+
+        if (
+            !validNumber(width) ||
+            !validNumber(height) ||
+            width <= 0 ||
+            height <= 0
+        ) {
+            return null;
+        }
 
         return {
             x: x,
@@ -853,13 +898,16 @@
             .map(function (item) {
                 return {
                     index: item.index,
+
                     x: round(
                         (item.body.hip.x - box.x) /
                         box.width
                     ),
+
+                    // Ver1.1 修正：Y方向はbox.heightで正規化
                     y: round(
                         (item.body.hip.y - box.y) /
-                        box.width
+                        box.height
                     )
                 };
             });
