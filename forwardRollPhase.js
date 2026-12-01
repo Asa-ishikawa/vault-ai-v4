@@ -1929,15 +1929,17 @@ const takeOffHipXValues =
     features.map(f => f.hip ? f.hip.x : null);
 
 // 踏切検出は着手候補に依存しない
+
 const takeOff = detectTakeOff(
     features,
-    takeOffHipValues,
-    takeOffKneeValues,
-    takeOffAnkleValues,
-    takeOffLeftAnkleValues,
-    takeOffRightAnkleValues,
-    takeOffHipXValues
+    hipValues,
+    kneeValues,
+    ankleValues,
+    leftAnkleValues,
+    rightAnkleValues,
+    hipXValues
 );
+
 
 
         const landing = detectLanding(
