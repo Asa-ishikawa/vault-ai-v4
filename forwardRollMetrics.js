@@ -1,0 +1,1212 @@
+
+// ============================================================
+// 跳び箱AI採点システム
+// forwardRollMetrics.js Ver1.0
+//
+// 台上前転専用・動作特徴量分析
+//
+// 目的
+// ・骨格データから5項目の特徴を数値化する
+// ・採点は行わない
+// ・検出信頼度と技の出来栄えを区別する
+//
+// 評価対象
+// ① 踏切
+// ② 着手
+// ③ 回転姿勢
+// ④ 腰・脚の通過
+// ⑤ 着地
+//
+// 注意
+// ・真横から撮影した2次元映像を前提とする
+// ・接触や支持力を確定するものではない
+// ・数値は教師による動画確認の補助情報
+// ============================================================
+
+(function () {
+
+    "use strict";
+
+    const VERSION = "1.0";
+
+    const CONFIG = {
+        MIN_VISIBILITY: 0.35,
+        WINDOW_BEFORE: 3,
+        WINDOW_AFTER: 3,
+        ROUND_DIGITS: 3
+    };
+
+    let lastMetricsResult = null;
+
+    // --------------------------------------------------------
+    // 基本処理
+    // --------------------------------------------------------
+
+    function round(value) {
+        if (!Number.isFinite(value)) return null;
+
+        const factor = Math.pow(10, CONFIG.ROUND_DIGITS);
+
+        return Math.round(value * factor) / factor;
+    }
+
+    function clamp(value, min, max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    function validNumber(value) {
+        return Number.isFinite(value);
+    }
+
+    function getLandmark(frame, index) {
+
+        if (
+            !frame ||
+            !Array.isArray(frame.landmarks)
+        ) {
+            return null;
+        }
+
+        const p = frame.landmarks[index];
+
+        if (
+            !p ||
+            !validNumber(p.x) ||
+            !validNumber(p.y)
+        ) {
+            return null;
+        }
+
+        const visibility = validNumber(p.visibility)
+            ? p.visibility
+            : 1;
+
+        if (visibility < CONFIG.MIN_VISIBILITY) {
+            return null;
+        }
+
+        return {
+            x: p.x,
+            y: p.y,
+            visibility: visibility
+        };
+    }
+
+    function averagePoints(points) {
+
+        const valid = points.filter(Boolean);
+
+        if (valid.length === 0) return null;
+
+        let x = 0;
+        let y = 0;
+        let visibility = 0;
+
+        valid.forEach(function (p) {
+            x += p.x;
+            y += p.y;
+            visibility += p.visibility;
+        });
+
+        return {
+            x: x / valid.length,
+            y: y / valid.length,
+            visibility: visibility / valid.length,
+            pointCount: valid.length
+        };
+    }
+
+    function getBody(frame) {
+
+        return {
+            leftShoulder: getLandmark(frame, 11),
+            rightShoulder: getLandmark(frame, 12),
+
+            leftElbow: getLandmark(frame, 13),
+            rightElbow: getLandmark(frame, 14),
+
+            leftWrist: getLandmark(frame, 15),
+            rightWrist: getLandmark(frame, 16),
+
+            leftHip: getLandmark(frame, 23),
+            rightHip: getLandmark(frame, 24),
+
+            leftKnee: getLandmark(frame, 25),
+            rightKnee: getLandmark(frame, 26),
+
+            leftAnkle: getLandmark(frame, 27),
+            rightAnkle: getLandmark(frame, 28),
+
+            shoulder: averagePoints([
+                getLandmark(frame, 11),
+                getLandmark(frame, 12)
+            ]),
+
+            hip: averagePoints([
+                getLandmark(frame, 23),
+                getLandmark(frame, 24)
+            ]),
+
+            knee: averagePoints([
+                getLandmark(frame, 25),
+                getLandmark(frame, 26)
+            ]),
+
+            ankle: averagePoints([
+                getLandmark(frame, 27),
+                getLandmark(frame, 28)
+            ])
+        };
+    }
+
+    function distance(a, b) {
+
+        if (!a || !b) return null;
+
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    function angle(a, b, c) {
+
+        if (!a || !b || !c) return null;
+
+        const v1 = {
+            x: a.x - b.x,
+            y: a.y - b.y
+        };
+
+        const v2 = {
+            x: c.x - b.x,
+            y: c.y - b.y
+        };
+
+        const dot =
+            v1.x * v2.x +
+            v1.y * v2.y;
+
+        const length1 = Math.sqrt(
+            v1.x * v1.x + v1.y * v1.y
+        );
+
+        const length2 = Math.sqrt(
+            v2.x * v2.x + v2.y * v2.y
+        );
+
+        if (length1 === 0 || length2 === 0) {
+            return null;
+        }
+
+        const cosine = clamp(
+            dot / (length1 * length2),
+            -1,
+            1
+        );
+
+        return Math.acos(cosine) * 180 / Math.PI;
+    }
+
+    function getKneeAngles(frame) {
+
+        const left = angle(
+            getLandmark(frame, 23),
+            getLandmark(frame, 25),
+            getLandmark(frame, 27)
+        );
+
+        const right = angle(
+            getLandmark(frame, 24),
+            getLandmark(frame, 26),
+            getLandmark(frame, 28)
+        );
+
+        return {
+            left: round(left),
+            right: round(right),
+            average: round(averageNumbers([left, right]))
+        };
+    }
+
+    function averageNumbers(values) {
+
+        const valid = values.filter(validNumber);
+
+        if (valid.length === 0) return null;
+
+        return valid.reduce(function (sum, value) {
+            return sum + value;
+        }, 0) / valid.length;
+    }
+
+    function getTrunkAngle(body) {
+
+        if (!body.shoulder || !body.hip) {
+            return null;
+        }
+
+        const dx = body.shoulder.x - body.hip.x;
+        const dy = body.shoulder.y - body.hip.y;
+
+        return round(
+            Math.atan2(dy, dx) * 180 / Math.PI
+        );
+    }
+
+    function getBox(frame) {
+
+        if (!frame || !frame.vaultBox) {
+            return null;
+        }
+
+        const box = frame.vaultBox;
+
+        if (
+            !validNumber(box.x) ||
+            !validNumber(box.y) ||
+            !validNumber(box.width) ||
+            !validNumber(box.height) ||
+            box.width <= 0 ||
+            box.height <= 0
+        ) {
+            return null;
+        }
+
+        return {
+            x: box.x,
+            y: box.y,
+            width: box.width,
+            height: box.height,
+            right: box.x + box.width,
+            bottom: box.y + box.height
+        };
+    }
+
+    function relativeToBox(point, box) {
+
+        if (!point || !box) return null;
+
+        return {
+            x: round((point.x - box.x) / box.width),
+            y: round((point.y - box.y) / box.width)
+        };
+    }
+
+    function getFrameIndex(event, frames) {
+
+        if (
+            !event ||
+            event.detected !== true
+        ) {
+            return null;
+        }
+
+        if (
+            Number.isInteger(event.index) &&
+            event.index >= 0 &&
+            event.index < frames.length
+        ) {
+            return event.index;
+        }
+
+        if (Number.isFinite(event.frame)) {
+
+            const found = frames.findIndex(function (f, i) {
+                const number = Number.isFinite(f.frame)
+                    ? f.frame
+                    : i;
+
+                return number === event.frame;
+            });
+
+            if (found >= 0) return found;
+        }
+
+        return null;
+    }
+
+    function getWindow(frames, index) {
+
+        if (!Number.isInteger(index)) return [];
+
+        const start = Math.max(
+            0,
+            index - CONFIG.WINDOW_BEFORE
+        );
+
+        const end = Math.min(
+            frames.length - 1,
+            index + CONFIG.WINDOW_AFTER
+        );
+
+        const result = [];
+
+        for (let i = start; i <= end; i++) {
+            result.push({
+                index: i,
+                frame: frames[i],
+                body: getBody(frames[i]),
+                box: getBox(frames[i])
+            });
+        }
+
+        return result;
+    }
+
+    function getEventInfo(event, frames) {
+
+        const index = getFrameIndex(event, frames);
+
+        if (index === null) {
+            return {
+                detected: false,
+                index: null,
+                frame: null,
+                time: null,
+                confidence: null
+            };
+        }
+
+        return {
+            detected: true,
+            index: index,
+            frame: event.frame ?? index,
+            time: event.time ?? null,
+            confidence: round(event.confidence)
+        };
+    }
+
+    function getStableBox(phase, frames) {
+
+        const diagnosticBox =
+            phase &&
+            phase.diagnostics &&
+            phase.diagnostics.stableVaultBox;
+
+        if (
+            diagnosticBox &&
+            validNumber(diagnosticBox.x) &&
+            validNumber(diagnosticBox.y) &&
+            validNumber(diagnosticBox.width) &&
+            diagnosticBox.width > 0
+        ) {
+            return {
+                x: diagnosticBox.x,
+                y: diagnosticBox.y,
+                width: diagnosticBox.width,
+                height: diagnosticBox.height,
+                right: diagnosticBox.x + diagnosticBox.width,
+                bottom: diagnosticBox.y + diagnosticBox.height
+            };
+        }
+
+        const boxes = frames
+            .map(getBox)
+            .filter(Boolean);
+
+        if (boxes.length < 3) return null;
+
+        const average = function (key) {
+            return boxes.reduce(function (sum, box) {
+                return sum + box[key];
+            }, 0) / boxes.length;
+        };
+
+        const x = average("x");
+        const y = average("y");
+        const width = average("width");
+        const height = average("height");
+
+        return {
+            x: x,
+            y: y,
+            width: width,
+            height: height,
+            right: x + width,
+            bottom: y + height
+        };
+    }
+
+    function summarizeWindow(windowData) {
+
+        if (windowData.length === 0) {
+            return {
+                frameCount: 0,
+                bodyCount: 0
+            };
+        }
+
+        const bodies = windowData.map(function (item) {
+            return item.body;
+        });
+
+        return {
+            frameCount: windowData.length,
+
+            bodyCount: bodies.filter(function (b) {
+                return !!(
+                    b.shoulder ||
+                    b.hip ||
+                    b.knee ||
+                    b.ankle
+                );
+            }).length,
+
+            shoulderCount: bodies.filter(b => !!b.shoulder).length,
+            hipCount: bodies.filter(b => !!b.hip).length,
+            kneeCount: bodies.filter(b => !!b.knee).length,
+            ankleCount: bodies.filter(b => !!b.ankle).length
+        };
+    }
+
+    // --------------------------------------------------------
+    // ① 踏切の特徴
+    // --------------------------------------------------------
+
+    function analyzeTakeOff(frames, event, stableBox) {
+
+        const info = getEventInfo(event, frames);
+
+        if (!info.detected) {
+            return {
+                ...info,
+                available: false,
+                reason: "踏切候補のフレームがありません"
+            };
+        }
+
+        const windowData = getWindow(frames, info.index);
+
+        const before = windowData.filter(function (item) {
+            return item.index < info.index;
+        });
+
+        const after = windowData.filter(function (item) {
+            return item.index > info.index;
+        });
+
+        const beforeAnkle = before
+            .map(item => item.body.ankle)
+            .filter(Boolean);
+
+        const afterAnkle = after
+            .map(item => item.body.ankle)
+            .filter(Boolean);
+
+        const beforeHip = before
+            .map(item => item.body.hip)
+            .filter(Boolean);
+
+        const afterHip = after
+            .map(item => item.body.hip)
+            .filter(Boolean);
+
+        const currentBody = getBody(frames[info.index]);
+
+        const currentBox =
+            getBox(frames[info.index]) || stableBox;
+
+        const currentLeftAnkle =
+            currentBody.leftAnkle;
+
+        const currentRightAnkle =
+            currentBody.rightAnkle;
+
+        const footSeparation = distance(
+            currentLeftAnkle,
+            currentRightAnkle
+        );
+
+        const kneeAngles = getKneeAngles(
+            frames[info.index]
+        );
+
+        function meanY(points) {
+            return averageNumbers(
+                points.map(point => point.y)
+            );
+        }
+
+        const ankleRise =
+            beforeAnkle.length > 0 &&
+            afterAnkle.length > 0
+                ? round(
+                    meanY(beforeAnkle) -
+                    meanY(afterAnkle)
+                )
+                : null;
+
+        const hipRise =
+            beforeHip.length > 0 &&
+            afterHip.length > 0
+                ? round(
+                    meanY(beforeHip) -
+                    meanY(afterHip)
+                )
+                : null;
+
+        return {
+            ...info,
+
+            available: true,
+
+            footSeparation: round(footSeparation),
+
+            footSeparationRelativeToBox:
+                currentBox && footSeparation !== null
+                    ? round(footSeparation / currentBox.width)
+                    : null,
+
+            leftAnkle: currentLeftAnkle
+                ? {
+                    x: round(currentLeftAnkle.x),
+                    y: round(currentLeftAnkle.y)
+                }
+                : null,
+
+            rightAnkle: currentRightAnkle
+                ? {
+                    x: round(currentRightAnkle.x),
+                    y: round(currentRightAnkle.y)
+                }
+                : null,
+
+            ankleRise: ankleRise,
+
+            hipRise: hipRise,
+
+            kneeAngles: kneeAngles,
+
+            window: summarizeWindow(windowData),
+
+            reason:
+                "踏切候補前後の足首・腰の移動量と膝角度を取得しました。両足踏切の確定には動画確認が必要です。"
+        };
+    }
+
+    // --------------------------------------------------------
+    // ② 着手の特徴
+    // --------------------------------------------------------
+
+    function analyzeHandContact(frames, event, stableBox) {
+
+        const info = getEventInfo(event, frames);
+
+        if (!info.detected) {
+            return {
+                ...info,
+                available: false,
+                reason: "着手候補のフレームがありません"
+            };
+        }
+
+        const frame = frames[info.index];
+        const body = getBody(frame);
+        const box = getBox(frame) || stableBox;
+
+        if (!box) {
+            return {
+                ...info,
+                available: false,
+                reason: "着手位置を比較する跳び箱情報がありません"
+            };
+        }
+
+        const left = body.leftWrist;
+        const right = body.rightWrist;
+
+        const leftRelative = relativeToBox(left, box);
+        const rightRelative = relativeToBox(right, box);
+
+        const wristDistance = distance(left, right);
+
+        let relativeDifference = null;
+
+        if (leftRelative && rightRelative) {
+            relativeDifference = round(
+                Math.abs(leftRelative.x - rightRelative.x)
+            );
+        }
+
+        return {
+            ...info,
+
+            available: !!(left || right),
+
+            leftWrist: leftRelative,
+
+            rightWrist: rightRelative,
+
+            wristDistance: round(wristDistance),
+
+            wristDistanceRelativeToBox:
+                wristDistance !== null
+                    ? round(wristDistance / box.width)
+                    : null,
+
+            leftRightPositionDifference:
+                relativeDifference,
+
+            bothWristsVisible: !!(left && right),
+
+            window: summarizeWindow(
+                getWindow(frames, info.index)
+            ),
+
+            reason:
+                "左右の手首と跳び箱の相対位置を取得しました。実際の接触や支持力は映像だけでは確定できません。"
+        };
+    }
+
+    // --------------------------------------------------------
+    // ③ 回転姿勢の特徴
+    // --------------------------------------------------------
+
+    function analyzeRotation(
+        frames,
+        startEvent,
+        endEvent
+    ) {
+
+        const start = getEventInfo(startEvent, frames);
+        const end = getEventInfo(endEvent, frames);
+
+        if (!start.detected || !end.detected) {
+            return {
+                available: false,
+                start: start,
+                end: end,
+                reason: "回転開始または終了の候補がありません"
+            };
+        }
+
+        const startFrame = frames[start.index];
+        const endFrame = frames[end.index];
+
+        const startBody = getBody(startFrame);
+        const endBody = getBody(endFrame);
+
+        const startAngle = getTrunkAngle(startBody);
+        const endAngle = getTrunkAngle(endBody);
+
+        let angleChange = null;
+
+        if (
+            startAngle !== null &&
+            endAngle !== null
+        ) {
+            angleChange = Math.abs(
+                endAngle - startAngle
+            );
+
+            if (angleChange > 180) {
+                angleChange = 360 - angleChange;
+            }
+
+            angleChange = round(angleChange);
+        }
+
+        const startShoulderHip = distance(
+            startBody.shoulder,
+            startBody.hip
+        );
+
+        const endShoulderHip = distance(
+            endBody.shoulder,
+            endBody.hip
+        );
+
+        const startHipKnee = distance(
+            startBody.hip,
+            startBody.knee
+        );
+
+        const endHipKnee = distance(
+            endBody.hip,
+            endBody.knee
+        );
+
+        const startKneeAngles =
+            getKneeAngles(startFrame);
+
+        const endKneeAngles =
+            getKneeAngles(endFrame);
+
+        const trunkAngles = [];
+
+        for (
+            let i = start.index;
+            i <= end.index;
+            i++
+        ) {
+            const body = getBody(frames[i]);
+            const value = getTrunkAngle(body);
+
+            if (value !== null) {
+                trunkAngles.push(value);
+            }
+        }
+
+        return {
+            available:
+                startAngle !== null &&
+                endAngle !== null,
+
+            start: start,
+            end: end,
+
+            trunkAngleStart: startAngle,
+
+            trunkAngleEnd: endAngle,
+
+            trunkAngleChange: angleChange,
+
+            shoulderHipDistanceStart:
+                round(startShoulderHip),
+
+            shoulderHipDistanceEnd:
+                round(endShoulderHip),
+
+            hipKneeDistanceStart:
+                round(startHipKnee),
+
+            hipKneeDistanceEnd:
+                round(endHipKnee),
+
+            kneeAnglesStart: startKneeAngles,
+
+            kneeAnglesEnd: endKneeAngles,
+
+            measuredFrameCount: trunkAngles.length,
+
+            reason:
+                "体幹角度と肩・腰・膝の位置関係を取得しました。身体の丸まりや回転の滑らかさは動画で確認してください。"
+        };
+    }
+
+    // --------------------------------------------------------
+    // ④ 腰・脚の通過の特徴
+    // --------------------------------------------------------
+
+    function analyzeBodyPass(
+        frames,
+        event,
+        stableBox
+    ) {
+
+        const info = getEventInfo(event, frames);
+
+        if (!info.detected) {
+            return {
+                ...info,
+                available: false,
+                reason: "腰・脚の通過候補がありません"
+            };
+        }
+
+        const frame = frames[info.index];
+        const body = getBody(frame);
+        const box = getBox(frame) || stableBox;
+
+        if (!box) {
+            return {
+                ...info,
+                available: false,
+                reason: "跳び箱の基準位置がありません"
+            };
+        }
+
+        const hip = relativeToBox(body.hip, box);
+        const knee = relativeToBox(body.knee, box);
+        const ankle = relativeToBox(body.ankle, box);
+
+        const leftKnee = relativeToBox(
+            body.leftKnee,
+            box
+        );
+
+        const rightKnee = relativeToBox(
+            body.rightKnee,
+            box
+        );
+
+        const leftAnkle = relativeToBox(
+            body.leftAnkle,
+            box
+        );
+
+        const rightAnkle = relativeToBox(
+            body.rightAnkle,
+            box
+        );
+
+        const kneeAngle = getKneeAngles(frame);
+
+        const windowData = getWindow(
+            frames,
+            info.index
+        );
+
+        const hipTrajectory = windowData
+            .filter(item => !!item.body.hip)
+            .map(function (item) {
+                return {
+                    index: item.index,
+                    x: round(
+                        (item.body.hip.x - box.x) /
+                        box.width
+                    ),
+                    y: round(
+                        (item.body.hip.y - box.y) /
+                        box.width
+                    )
+                };
+            });
+
+        return {
+            ...info,
+
+            available: !!body.hip,
+
+            hipRelativeToBox: hip,
+
+            kneeRelativeToBox: knee,
+
+            ankleRelativeToBox: ankle,
+
+            leftKneeRelativeToBox: leftKnee,
+
+            rightKneeRelativeToBox: rightKnee,
+
+            leftAnkleRelativeToBox: leftAnkle,
+
+            rightAnkleRelativeToBox: rightAnkle,
+
+            kneeAngles: kneeAngle,
+
+            hipTrajectory: hipTrajectory,
+
+            window: summarizeWindow(windowData),
+
+            reason:
+                "腰・膝・足首の跳び箱に対する相対位置を取得しました。身体全体の通過ができているかは動画で確認してください。"
+        };
+    }
+
+    // --------------------------------------------------------
+    // ⑤ 着地の特徴
+    // --------------------------------------------------------
+
+    function analyzeLanding(frames, event) {
+
+        const info = getEventInfo(event, frames);
+
+        if (!info.detected) {
+            return {
+                ...info,
+                available: false,
+                reason: "着地候補のフレームがありません"
+            };
+        }
+
+        const frame = frames[info.index];
+        const body = getBody(frame);
+
+        const windowData = getWindow(
+            frames,
+            info.index
+        );
+
+        const before = windowData.filter(function (item) {
+            return item.index < info.index;
+        });
+
+        const after = windowData.filter(function (item) {
+            return item.index > info.index;
+        });
+
+        const beforeAnkle = before
+            .map(item => item.body.ankle)
+            .filter(Boolean);
+
+        const afterAnkle = after
+            .map(item => item.body.ankle)
+            .filter(Boolean);
+
+        const beforeHip = before
+            .map(item => item.body.hip)
+            .filter(Boolean);
+
+        const afterHip = after
+            .map(item => item.body.hip)
+            .filter(Boolean);
+
+        function meanY(points) {
+            return averageNumbers(
+                points.map(point => point.y)
+            );
+        }
+
+        const ankleMovement =
+            beforeAnkle.length > 0 &&
+            afterAnkle.length > 0
+                ? round(
+                    Math.abs(
+                        meanY(afterAnkle) -
+                        meanY(beforeAnkle)
+                    )
+                )
+                : null;
+
+        const hipMovement =
+            beforeHip.length > 0 &&
+            afterHip.length > 0
+                ? round(
+                    Math.abs(
+                        meanY(afterHip) -
+                        meanY(beforeHip)
+                    )
+                )
+                : null;
+
+        const ankleSeparation = distance(
+            body.leftAnkle,
+            body.rightAnkle
+        );
+
+        return {
+            ...info,
+
+            available: !!body.ankle,
+
+            leftAnkle: body.leftAnkle
+                ? {
+                    x: round(body.leftAnkle.x),
+                    y: round(body.leftAnkle.y)
+                }
+                : null,
+
+            rightAnkle: body.rightAnkle
+                ? {
+                    x: round(body.rightAnkle.x),
+                    y: round(body.rightAnkle.y)
+                }
+                : null,
+
+            bothAnklesVisible: !!(
+                body.leftAnkle &&
+                body.rightAnkle
+            ),
+
+            ankleSeparation: round(ankleSeparation),
+
+            ankleMovementAfterCandidate: ankleMovement,
+
+            hipMovementAfterCandidate: hipMovement,
+
+            trunkAngle: getTrunkAngle(body),
+
+            kneeAngles: getKneeAngles(frame),
+
+            window: summarizeWindow(windowData),
+
+            reason:
+                "着地候補前後の足首・腰の位置変化を取得しました。接地と着地後の安定性は動画で確認してください。"
+        };
+    }
+
+    // --------------------------------------------------------
+    // メイン分析
+    // --------------------------------------------------------
+
+    function analyzeForwardRollMetrics(frames, phase) {
+
+        if (
+            !Array.isArray(frames) ||
+            frames.length < 5
+        ) {
+            lastMetricsResult = {
+                success: false,
+                version: VERSION,
+                message: "骨格フレームが不足しています",
+                metrics: {},
+                warnings: [
+                    "5フレーム以上の骨格データが必要です"
+                ]
+            };
+
+            return lastMetricsResult;
+        }
+
+        if (
+            !phase ||
+            !phase.detected
+        ) {
+            lastMetricsResult = {
+                success: false,
+                version: VERSION,
+                message: "台上前転のフェーズデータがありません",
+                metrics: {},
+                warnings: [
+                    "detectForwardRollPhasesの結果を渡してください"
+                ]
+            };
+
+            return lastMetricsResult;
+        }
+
+        const detected = phase.detected;
+
+        const stableBox = getStableBox(
+            phase,
+            frames
+        );
+
+        const metrics = {
+
+            takeOff: analyzeTakeOff(
+                frames,
+                detected.takeOff,
+                stableBox
+            ),
+
+            handContact: analyzeHandContact(
+                frames,
+                detected.handContact,
+                stableBox
+            ),
+
+            rotation: analyzeRotation(
+                frames,
+                detected.rotationStart,
+                detected.rotationEnd
+            ),
+
+            bodyPass: analyzeBodyPass(
+                frames,
+                detected.bodyPass,
+                stableBox
+            ),
+
+            landing: analyzeLanding(
+                frames,
+                detected.landing
+            )
+
+        };
+
+        const availableCount = Object.keys(metrics)
+            .filter(function (key) {
+                return metrics[key].available === true;
+            })
+            .length;
+
+        const warnings = [
+
+            "この分析は骨格位置から算出した2次元の特徴量です。",
+
+            "実際の接触、支持力、奥行き方向の動きは確定できません。",
+
+            "特徴量の数値だけで技の出来栄えを自動確定しないでください。",
+
+            "採点には教師による動画確認が必要です。"
+
+        ];
+
+        if (!stableBox) {
+            warnings.push(
+                "跳び箱の基準位置を取得できませんでした。一部の相対位置は算出できません。"
+            );
+        }
+
+        lastMetricsResult = {
+
+            success: true,
+
+            version: VERSION,
+
+            skill: "台上前転",
+
+            frameCount: frames.length,
+
+            availableCount: availableCount,
+
+            totalItems: 5,
+
+            stableVaultBox: stableBox
+                ? {
+                    x: round(stableBox.x),
+                    y: round(stableBox.y),
+                    width: round(stableBox.width),
+                    height: round(stableBox.height)
+                }
+                : null,
+
+            metrics: metrics,
+
+            warnings: warnings
+
+        };
+
+        console.log(
+            "========== 台上前転 特徴量分析 =========="
+        );
+
+        console.log(
+            "forwardRollMetrics.js Ver" + VERSION
+        );
+
+        console.log(
+            "特徴量取得項目:",
+            availableCount,
+            "/ 5"
+        );
+
+        console.log(
+            "分析結果:",
+            lastMetricsResult
+        );
+
+        console.log(
+            "=========================================="
+        );
+
+        return lastMetricsResult;
+    }
+
+    // --------------------------------------------------------
+    // 初期化・結果取得
+    // --------------------------------------------------------
+
+    function clearForwardRollMetrics() {
+        lastMetricsResult = null;
+    }
+
+    function getLastForwardRollMetricsResult() {
+        return lastMetricsResult;
+    }
+
+    // --------------------------------------------------------
+    // 外部公開
+    // --------------------------------------------------------
+
+    window.analyzeForwardRollMetrics =
+        analyzeForwardRollMetrics;
+
+    window.clearForwardRollMetrics =
+        clearForwardRollMetrics;
+
+    window.getLastForwardRollMetricsResult =
+        getLastForwardRollMetricsResult;
+
+    window.FORWARD_ROLL_METRICS_VERSION =
+        VERSION;
+
+    console.log(
+        "forwardRollMetrics.js Ver" +
+        VERSION +
+        " 読み込み成功"
+    );
+
+})();

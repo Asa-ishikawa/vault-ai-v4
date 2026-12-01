@@ -158,9 +158,10 @@ function checkRequiredFunctions(skill = getCurrentSkill()) {
         "getPoseFrames"
     ];
 
-    const skillRequired = isForwardRollSkill(skill)
+      const skillRequired = isForwardRollSkill(skill)
         ? [
             "detectForwardRollPhases",
+            "analyzeForwardRollMetrics",
             "calculateForwardRollDScore",
             "showForwardRollFeedback"
         ]
@@ -676,6 +677,27 @@ async function finishAnalysis(analysisId) {
 
                 return;
             }
+
+            // ------------------------------------------------
+            // 台上前転・動作特徴量分析
+            // ------------------------------------------------
+
+            setStatus("台上前転の動作特徴を分析しています...");
+
+            const metricsResult =
+                analyzeForwardRollMetrics(frames, phase);
+
+            if (!metricsResult || !metricsResult.success) {
+                setStatus(
+                    "台上前転の動作特徴を取得できませんでした。"
+                );
+                return;
+            }
+
+            console.log(
+                "台上前転・動作特徴量分析結果",
+                metricsResult
+            );
 
             setStatus("台上前転のDスコアを計算しています...");
 
