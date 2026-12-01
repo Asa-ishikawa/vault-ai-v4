@@ -1,8 +1,8 @@
 
 /*
  * forwardRollFeedback.js
- * 台上前転専用 AI評価コメント表示
- * Ver1.0
+ * 台上前転専用 AI評価コメント・動作特徴量表示
+ * Ver2.0
  */
 
 (function () {
@@ -11,10 +11,60 @@
     const ITEMS = [
         { key: "takeOff", label: "① 踏切" },
         { key: "handContact", label: "② 着手" },
-        { key: "rotation", label: "③ 回転" },
-        { key: "bodyPass", label: "④ 腰の通過" },
+        { key: "rotation", label: "③ 回転姿勢" },
+        { key: "bodyPass", label: "④ 腰・脚の通過" },
         { key: "landing", label: "⑤ 着地" }
     ];
+
+    const METRIC_FIELDS = {
+        takeOff: [
+            ["footSeparation", "左右の足首間距離"],
+            ["footSeparationRelativeToBox", "足首間距離（箱幅比）"],
+            ["ankleRise", "足首の上昇量"],
+            ["hipRise", "腰の上昇量"],
+            ["kneeAngles", "左右の膝角度"]
+        ],
+
+        handContact: [
+            ["leftWrist", "左手首の箱に対する位置"],
+            ["rightWrist", "右手首の箱に対する位置"],
+            ["wristDistance", "左右手首間距離"],
+            ["wristDistanceRelativeToBox", "手首間距離（箱幅比）"],
+            ["leftRightPositionDifference", "左右の手首位置の差"],
+            ["bothWristsVisible", "両手首の検出"]
+        ],
+
+        rotation: [
+            ["trunkAngleStart", "回転開始時の体幹角度"],
+            ["trunkAngleEnd", "回転終了時の体幹角度"],
+            ["trunkAngleChange", "体幹角度の変化"],
+            ["shoulderHipDistanceStart", "開始時の肩・腰間距離"],
+            ["shoulderHipDistanceEnd", "終了時の肩・腰間距離"],
+            ["kneeAnglesStart", "開始時の膝角度"],
+            ["kneeAnglesEnd", "終了時の膝角度"],
+            ["measuredFrameCount", "測定フレーム数"]
+        ],
+
+        bodyPass: [
+            ["hipRelativeToBox", "腰の箱に対する位置"],
+            ["kneeRelativeToBox", "膝の箱に対する位置"],
+            ["ankleRelativeToBox", "足首の箱に対する位置"],
+            ["leftKneeRelativeToBox", "左膝の位置"],
+            ["rightKneeRelativeToBox", "右膝の位置"],
+            ["leftAnkleRelativeToBox", "左足首の位置"],
+            ["rightAnkleRelativeToBox", "右足首の位置"],
+            ["kneeAngles", "左右の膝角度"]
+        ],
+
+        landing: [
+            ["bothAnklesVisible", "両足首の検出"],
+            ["ankleSeparation", "左右足首間距離"],
+            ["ankleMovementAfterCandidate", "着地候補後の足首移動量"],
+            ["hipMovementAfterCandidate", "着地候補後の腰移動量"],
+            ["trunkAngle", "体幹角度"],
+            ["kneeAngles", "左右の膝角度"]
+        ]
+    };
 
     function createElement(tag, text, className) {
         const element = document.createElement(tag);
@@ -28,6 +78,22 @@
         }
 
         return element;
+    }
+
+    function formatValue(value) {
+        if (value === null || value === undefined) {
+            return "取得できませんでした";
+        }
+
+        if (typeof value === "boolean") {
+            return value ? "はい" : "いいえ";
+        }
+
+        if (typeof value === "object") {
+            return JSON.stringify(value);
+        }
+
+        return String(value);
     }
 
     function getItemStatus(item) {
@@ -47,6 +113,145 @@
             Math.round(item.confidence * 100) + "%";
     }
 
+    // --------------------------------------------------------
+    // 動作特徴量の表示
+    // --------------------------------------------------------
+
+    function showMetrics(target, metricsResult) {
+        const section = createElement("section");
+        section.style.cssText =
+            "margin-top:18px;padding:12px;" +
+            "border:1px solid #b8cde5;border-radius:8px;";
+
+        section.appendChild(
+            createElement("h3", "動作特徴量分析結果")
+        );
+
+        if (!metricsResult) {
+            section.appendChild(
+                createElement(
+                    "p",
+                    "特徴量分析結果が渡されていません。"
+                )
+            );
+
+            target.appendChild(section);
+            return;
+        }
+
+        if (metricsResult.success !== true) {
+            section.appendChild(
+                createElement(
+                    "p",
+                    metricsResult.message ||
+                    "特徴量を取得できませんでした。"
+                )
+            );
+
+            target.appendChild(section);
+            return;
+        }
+
+        section.appendChild(
+            createElement(
+                "p",
+                "特徴量取得項目：" +
+                metricsResult.availableCount + " / " +
+                metricsResult.totalItems + " 項目"
+            )
+        );
+
+        section.appendChild(
+            createElement(
+                "p",
+                "解析フレーム数：" + metricsResult.frameCount
+            )
+        );
+
+        ITEMS.forEach(function (definition) {
+            const metric = metricsResult.metrics &&
+                metricsResult.metrics[definition.key];
+
+            const card = createElement("div");
+            card.style.cssText =
+                "margin:10px 0;padding:10px;" +
+                "background:#f5f8fc;border-radius:6px;";
+
+            card.appendChild(
+                createElement("strong", definition.label)
+            );
+
+            if (!metric || metric.available !== true) {
+                card.appendChild(
+                    createElement(
+                        "p",
+                        metric && metric.reason
+                            ? metric.reason
+                            : "特徴量を取得できませんでした。"
+                    )
+                );
+
+                section.appendChild(card);
+                return;
+            }
+
+            const fields = METRIC_FIELDS[definition.key] || [];
+
+            fields.forEach(function (field) {
+                const key = field[0];
+                const label = field[1];
+
+                const row = createElement("p");
+                row.style.cssText =
+                    "margin:5px 0;font-size:13px;";
+
+                row.textContent =
+                    label + "：" + formatValue(metric[key]);
+
+                card.appendChild(row);
+            });
+
+            if (metric.reason) {
+                const reason = createElement(
+                    "p",
+                    "分析メモ：" + metric.reason
+                );
+
+                reason.style.cssText =
+                    "font-size:12px;color:#555;";
+
+                card.appendChild(reason);
+            }
+
+            section.appendChild(card);
+        });
+
+        if (
+            Array.isArray(metricsResult.warnings) &&
+            metricsResult.warnings.length > 0
+        ) {
+            section.appendChild(
+                createElement("h4", "特徴量分析の注意")
+            );
+
+            const list = createElement("ul");
+
+            metricsResult.warnings.forEach(function (warning) {
+                list.appendChild(
+                    createElement("li", warning)
+                );
+            });
+
+            section.appendChild(list);
+        }
+
+        target.appendChild(section);
+    }
+
+    // --------------------------------------------------------
+    // 評価結果の表示
+    // --------------------------------------------------------
+
     function showForwardRollFeedback(result) {
         const target = document.getElementById("feedback");
 
@@ -59,26 +264,33 @@
 
         if (!result || !result.details) {
             target.appendChild(
-                createElement("p", "台上前転の評価結果を取得できませんでした。")
+                createElement(
+                    "p",
+                    "台上前転の評価結果を取得できませんでした。"
+                )
             );
+
             return;
         }
 
-        const title = createElement("h3", "台上前転 AI評価結果");
-        target.appendChild(title);
+        target.appendChild(
+            createElement("h3", "台上前転 AI評価結果")
+        );
 
         const judgedCount = Number(result.judgedCount) || 0;
         const unknownCount = Number(result.unknownCount) || 0;
         const score = Number(result.score) || 0;
 
         const summary = createElement("div");
+
         summary.style.cssText =
             "margin:10px 0;padding:12px;" +
             "background:#eef5ff;border-radius:8px;";
 
-        if (result.isComplete === true &&
-            typeof result.fullScore === "number") {
-
+        if (
+            result.isComplete === true &&
+            typeof result.fullScore === "number"
+        ) {
             summary.appendChild(
                 createElement(
                     "h3",
@@ -87,9 +299,8 @@
             );
 
             summary.appendChild(
-                createElement("p", "5項目すべてを検出しました。")
+                createElement("p", "5項目すべてを判定しました。")
             );
-
         } else {
             summary.appendChild(
                 createElement(
@@ -110,16 +321,16 @@
             summary.appendChild(
                 createElement(
                     "p",
-                    "5項目すべての検出が完了していないため、" +
-                    "10点満点のDスコアは確定できません。"
+                    "判定不能の項目は点数に含めず、教師による確認が必要です。"
                 )
             );
         }
 
         target.appendChild(summary);
 
-        const listTitle = createElement("h4", "項目別の検出結果");
-        target.appendChild(listTitle);
+        target.appendChild(
+            createElement("h4", "項目別の検出結果")
+        );
 
         const list = createElement("div");
 
@@ -127,6 +338,7 @@
             const item = result.details[definition.key];
 
             const card = createElement("div");
+
             card.style.cssText =
                 "margin:8px 0;padding:10px;" +
                 "border:1px solid #ddd;border-radius:8px;";
@@ -158,9 +370,13 @@
 
         target.appendChild(list);
 
-        if (Array.isArray(result.warnings) &&
-            result.warnings.length > 0) {
+        // 動作特徴量を追加表示
+        showMetrics(target, result.metrics);
 
+        if (
+            Array.isArray(result.warnings) &&
+            result.warnings.length > 0
+        ) {
             target.appendChild(
                 createElement("h4", "検出時の注意")
             );
@@ -178,9 +394,10 @@
 
         const note = createElement(
             "p",
-            "※この結果はAIによる動作検出に基づく暫定評価です。" +
-            "検出信頼度は技の出来栄えを直接示すものではありません。" +
-            "最終的な技の評価は、教師が動画を確認して判断してください。"
+            "※特徴量は骨格位置から算出した測定値です。" +
+            "実際の接触、支持力、奥行き方向の動き、技の完成度を" +
+            "数値だけで確定することはできません。" +
+            "最終的な評価は教師が動画を確認して判断してください。"
         );
 
         note.style.cssText =
@@ -202,5 +419,9 @@
 
     window.showForwardRollFeedback = showForwardRollFeedback;
     window.clearForwardRollFeedback = clearForwardRollFeedback;
+
+    console.log(
+        "forwardRollFeedback.js Ver2.0 読み込み成功"
+    );
 
 })();

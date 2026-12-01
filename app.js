@@ -711,6 +711,8 @@ async function finishAnalysis(analysisId) {
             result.phase = phase;
             result.skill = "台上前転";
 
+            result.metrics = metricsResult;
+
             if (typeof showForwardRollFeedback === "function") {
                 showForwardRollFeedback(result);
             }
