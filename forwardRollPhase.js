@@ -944,12 +944,11 @@ function detectTakeOff(
         const movementDetected =
             movementScore >= CONFIG.TAKEOFF_MIN_MOVEMENT;
 
-        // 沈み込みが明確でない場合も、
-        // 上昇と移動が確認できれば候補として残す
-        const eligible =
-            forwardDetected &&
-            risingEvidence &&
-            movementDetected;
+      // 沈み込みから上昇への切り替わりを重視
+const eligible =
+    forwardDetected &&
+    transitionDetected &&
+    movementDetected;
 
         const diagnostic = {
             index: i,
@@ -1051,17 +1050,16 @@ function detectTakeOff(
         selectedCluster = [eligibleCandidates[0]];
     }
 
-    // 最大スコア候補は別に保存
     const bestCandidate =
-        candidateDiagnostics.length > 0
-            ? candidateDiagnostics.reduce(
-                (best, item) =>
-                    item.candidateScore > best.candidateScore
-                        ? item
-                        : best,
-                candidateDiagnostics[0]
-            )
-            : null;
+    eligibleCandidates.length > 0
+        ? eligibleCandidates.reduce(
+            (best, item) =>
+                item.candidateScore > best.candidateScore
+                    ? item
+                    : best,
+            eligibleCandidates[0]
+        )
+        : null;
 
     if (!selectedCluster) {
         const event = missingEvent(
