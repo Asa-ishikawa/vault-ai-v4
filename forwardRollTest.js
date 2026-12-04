@@ -1,6 +1,6 @@
 
 /* =========================================================
-   forwardRollTest.js Ver1.5
+   forwardRollTest.js Ver1.6
    台上前転・詳細座標／膝角度診断
 
    Ver1.5 追加点
@@ -91,8 +91,8 @@
 
             displayResult(result, area);
             displayKneeDiagnostics(metricsResult, area);
+            displayRotationTrace(metricsResult, area);
             displayBodyDiagnostics(frames, result, area);
-            displayWristDiagnostics(frames, area);
 
         } catch (error) {
             area.innerHTML =
@@ -420,6 +420,98 @@
 
         area.insertAdjacentHTML("beforeend", html);
     }
+
+
+    // -----------------------------------------------------
+    // 回転区間・全体角度診断 Ver1.6
+    // -----------------------------------------------------
+
+    function displayRotationTrace(metricsResult, area) {
+
+        let html =
+            "<hr><h3>回転区間・全体角度診断 Ver1.6</h3>";
+
+        const trace =
+            metricsResult &&
+            metricsResult.rotationTrace;
+
+        if (
+            !trace ||
+            trace.available !== true ||
+            !Array.isArray(trace.history)
+        ) {
+            html +=
+                "<p>回転区間の全体診断データを取得できませんでした。</p>";
+
+            area.insertAdjacentHTML("beforeend", html);
+            return;
+        }
+
+        html +=
+            "<p>診断範囲：Frame " +
+            esc(trace.startFrame) +
+            " ～ Frame " +
+            esc(trace.endFrame) +
+            "（" +
+            esc(trace.endReason) +
+            "）</p>";
+
+        html +=
+            "<p>着手時の体幹角度：" +
+            fmtAngle(trace.baseTrunkAngle) +
+            "</p>";
+
+        html +=
+            "<p><strong>フレーム別・体幹角度と膝角度</strong></p>";
+
+        html += tableStart([
+            "Frame",
+            "体幹角度",
+            "着手時からの変化",
+            "膝平均",
+            "左膝",
+            "右膝"
+        ]);
+
+        trace.history.forEach(function (item) {
+
+            const isCurrentRotationEnd =
+                metricsResult.metrics &&
+                metricsResult.metrics.rotation &&
+                metricsResult.metrics.rotation.end &&
+                metricsResult.metrics.rotation.end.detected &&
+                item.index ===
+                    metricsResult.metrics.rotation.end.index;
+
+            html +=
+                "<tr" +
+                (isCurrentRotationEnd
+                    ? " style='background:#fff0cf;font-weight:bold'"
+                    : "") +
+                ">";
+
+            html += cell(item.frame);
+            html += cell(fmtAngle(item.trunkAngle));
+            html += cell(fmtAngle(item.trunkAngleChange));
+            html += cell(fmtAngle(item.kneeAverage));
+            html += cell(fmtAngle(item.leftKnee));
+            html += cell(fmtAngle(item.rightKnee));
+
+            html += "</tr>";
+        });
+
+        html += "</table></div>";
+
+        html +=
+            "<p style='font-size:12px;color:#555'>" +
+            "黄色の行は、現在の動作検出で選ばれた回転終了候補です。" +
+            "この診断は終了候補の妥当性を確認するためのもので、" +
+            "動作検出や採点結果は変更しません。" +
+            "</p>";
+
+        area.insertAdjacentHTML("beforeend", html);
+    }
+
 
     // -----------------------------------------------------
     // 腰・脚の通過詳細診断

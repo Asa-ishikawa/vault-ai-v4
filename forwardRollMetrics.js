@@ -1,7 +1,7 @@
 
 // ============================================================
 // 跳び箱AI採点システム
-// forwardRollMetrics.js Ver1.2
+// forwardRollMetrics.js Ver1.3
 //
 // 台上前転専用・動作特徴量分析
 //
@@ -32,7 +32,7 @@
 
     "use strict";
 
-    const VERSION = "1.2";
+    const VERSION = "1.3";
 
     const CONFIG = {
         MIN_VISIBILITY: 0.35,
@@ -1016,6 +1016,120 @@
 
 
     // --------------------------------------------------------
+    // 回転区間の全体診断
+    // Ver1.3追加：着手から着地までの体幹角度・膝角度履歴
+    // ※動作検出・採点には使用しない
+    // --------------------------------------------------------
+
+    function analyzeRotationTrace(frames, phase) {
+
+        const detected = phase && phase.detected
+            ? phase.detected
+            : {};
+
+        const hand = getEventInfo(
+            detected.handContact,
+            frames
+        );
+
+        if (!hand.detected) {
+            return {
+                available: false,
+                reason: "着手フレームが取得できません"
+            };
+        }
+
+        const landing = getEventInfo(
+            detected.landing,
+            frames
+        );
+
+        const startIndex = hand.index;
+
+        const endIndex = landing.detected
+            ? landing.index
+            : frames.length - 1;
+
+        if (endIndex < startIndex) {
+            return {
+                available: false,
+                reason: "診断区間の順序が正しくありません"
+            };
+        }
+
+        const baseBody = getBody(frames[startIndex]);
+        const baseAngle = getTrunkAngle(baseBody);
+
+        const history = [];
+
+        for (let i = startIndex; i <= endIndex; i++) {
+
+            const frame = frames[i];
+            const body = getBody(frame);
+
+            const trunkAngle = getTrunkAngle(body);
+            const kneeAngles = getKneeAngles(frame);
+
+            let angleChange = null;
+
+            if (
+                baseAngle !== null &&
+                trunkAngle !== null
+            ) {
+                let difference = Math.abs(
+                    trunkAngle - baseAngle
+                );
+
+                if (difference > 180) {
+                    difference = 360 - difference;
+                }
+
+                angleChange = round(difference);
+            }
+
+            history.push({
+                index: i,
+
+                frame: Number.isFinite(frame.frame)
+                    ? frame.frame
+                    : i,
+
+                trunkAngle: trunkAngle,
+
+                trunkAngleChange: angleChange,
+
+                kneeAverage: kneeAngles.average,
+
+                leftKnee: kneeAngles.left,
+
+                rightKnee: kneeAngles.right
+            });
+        }
+
+        return {
+            available: true,
+
+            startIndex: startIndex,
+            endIndex: endIndex,
+
+            startFrame: hand.frame,
+
+            endFrame: landing.detected
+                ? landing.frame
+                : endIndex,
+
+            endReason: landing.detected
+                ? "着地候補まで"
+                : "動画の最終フレームまで",
+
+            baseTrunkAngle: baseAngle,
+
+            history: history
+        };
+    }
+
+
+    // --------------------------------------------------------
     // ④ 腰・脚の通過の特徴
     // --------------------------------------------------------
 
@@ -1329,6 +1443,13 @@
 
         };
 
+                // Ver1.3追加：着手から着地までの全体診断
+        // 採点・動作検出には使用しない
+        const rotationTrace = analyzeRotationTrace(
+            frames,
+            phase
+        );
+
         const availableCount = Object.keys(metrics)
             .filter(function (key) {
                 return metrics[key].available === true;
@@ -1377,7 +1498,7 @@
                 : null,
 
             metrics: metrics,
-
+            rotationTrace: rotationTrace,
             warnings: warnings
 
         };
