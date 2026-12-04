@@ -1,7 +1,7 @@
 
 // ============================================================
 // 跳び箱AI採点システム
-// forwardRollScore.js Ver2.1
+// forwardRollScore.js Ver2.2
 //
 // 台上前転専用・動作特徴量による暫定採点
 //
@@ -14,7 +14,7 @@
 //
 // 各項目2点・合計10点
 //
-// Ver2.1 修正
+// Ver2.2 修正
 // ・forwardRollMetrics.js の特徴量を採点に使用
 // ・5項目の評価関数を実装
 // ・2点／1点／0点／判定不能に対応
@@ -27,7 +27,7 @@
 
     "use strict";
 
-    const VERSION = "2.1";
+    const VERSION = "2.2";
 
     const CONFIG = {
 
@@ -47,6 +47,9 @@
         ROTATION_TUCK_ANGLE: 120,
         ROTATION_EXTENSION_CHANGE: 20,
         ROTATION_TRUNK_CHANGE: 90,
+
+// Ver2.2追加
+ROTATION_MIN_KNEE_FRAMES: 3,
 
         // 腰・脚の通過
         BODY_PASS_ABOVE_BOX: 0,
@@ -484,11 +487,13 @@
         );
     }
 
+    
     // --------------------------------------------------------
     // ③ 回転姿勢
+    // Ver2.2
     //
-    // 回転開始・終了時の膝角度と体幹角度を評価する。
-    // 身体の丸まりや回転の滑らかさは動画で確認する。
+    // 回転区間全体の最小膝角度と伸展量を評価する。
+    // 左右の膝の検出状況も記録する。
     // --------------------------------------------------------
 
     function evaluateRotation(
@@ -532,6 +537,7 @@
             );
         }
 
+        // 回転開始・終了時の角度
         const startKnee = number(
             metric.kneeAnglesStart?.average
         );
@@ -540,31 +546,61 @@
             metric.kneeAnglesEnd?.average
         );
 
+        // 回転中の最小膝角度
+        const minimumKnee = number(
+            metric.minimumKneeAngle
+        );
+
+        // 最小膝角度から終了時までの伸展量
+        const extensionFromMinimum = number(
+            metric.kneeExtensionFromMinimum
+        );
+
+        // 体幹回転量
         const trunkChange = number(
             metric.trunkAngleChange
         );
 
+        // 膝角度が取得できたフレーム数
+        const validKneeFrameCount = number(
+            metric.validKneeFrameCount
+        );
+
+        const leftKneeFrameCount = number(
+            metric.leftKneeFrameCount
+        );
+
+        const rightKneeFrameCount = number(
+            metric.rightKneeFrameCount
+        );
+
+        // 必要な情報が不足している場合
         if (
-            startKnee === null ||
-            endKnee === null
+            minimumKnee === null ||
+            extensionFromMinimum === null ||
+            trunkChange === null ||
+            validKneeFrameCount === null ||
+            validKneeFrameCount < CONFIG.ROTATION_MIN_KNEE_FRAMES
         ) {
 
             return unknown(
                 "回転姿勢",
-                "回転前後の膝角度が不足しています。",
+                "回転中の膝角度を十分なフレーム数で取得できませんでした。",
                 start
             );
         }
 
+        // 回転中に膝が曲がったか
         const kneeTucked =
-            startKnee <= CONFIG.ROTATION_TUCK_ANGLE;
+            minimumKnee <= CONFIG.ROTATION_TUCK_ANGLE;
 
+        // 最も曲がった状態から膝が伸びたか
         const kneeExtended =
-            endKnee >=
-            startKnee + CONFIG.ROTATION_EXTENSION_CHANGE;
+            extensionFromMinimum >=
+            CONFIG.ROTATION_EXTENSION_CHANGE;
 
+        // 体幹が回転したか
         const trunkRotated =
-            trunkChange !== null &&
             trunkChange >= CONFIG.ROTATION_TRUNK_CHANGE;
 
         let score;
@@ -579,7 +615,7 @@
             score = 2;
 
             reason =
-                "回転開始時の膝の曲がり、終了時の膝角度の変化、体幹の回転が確認できました。身体の丸まりと回転の滑らかさは動画で確認してください。";
+                "回転中に膝が曲がり、その後の伸展と体幹の回転が確認できました。身体の丸まりや回転の滑らかさは動画で確認してください。";
 
         } else if (
             (kneeTucked && kneeExtended) ||
@@ -590,14 +626,14 @@
             score = 1;
 
             reason =
-                "回転に関する特徴の一部を確認できました。身体の丸まりと回転の完成度を動画で確認してください。";
+                "回転に関する特徴の一部を確認できました。膝の曲がり・伸展と回転姿勢を動画で確認してください。";
 
         } else {
 
             score = 0;
 
             reason =
-                "回転姿勢の特徴が十分に確認できませんでした。膝の曲がりと回転動作を動画で確認してください。";
+                "回転姿勢の特徴が十分に確認できませんでした。膝の曲がりと伸展、体幹の回転を動画で確認してください。";
 
         }
 
@@ -607,9 +643,42 @@
             reason,
             start,
             {
+                // 従来の数値
                 kneeAngleStart: startKnee,
                 kneeAngleEnd: endKnee,
+
+                // 新しい回転中の数値
+                minimumKneeAngle: minimumKnee,
+
+                minimumKneeAngleFrame:
+                    metric.minimumKneeAngleFrame,
+
+                minimumKneeAngleIndex:
+                    metric.minimumKneeAngleIndex,
+
+                kneeExtensionFromMinimum:
+                    extensionFromMinimum,
+
+                // 左右の膝の情報
+                minimumLeftKneeAngle:
+                    number(metric.minimumLeftKneeAngle),
+
+                minimumRightKneeAngle:
+                    number(metric.minimumRightKneeAngle),
+
+                leftKneeFrameCount:
+                    leftKneeFrameCount,
+
+                rightKneeFrameCount:
+                    rightKneeFrameCount,
+
+                validKneeFrameCount:
+                    validKneeFrameCount,
+
+                // 体幹
                 trunkAngleChange: trunkChange,
+
+                // 判定根拠
                 kneeTucked: kneeTucked,
                 kneeExtended: kneeExtended,
                 trunkRotated: trunkRotated
