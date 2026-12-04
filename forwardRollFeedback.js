@@ -267,6 +267,28 @@
             );
         }
 
+if (
+    Array.isArray(diagnostics.bodyPassDiagnostics)
+) {
+    addDiagnosticBlock(
+        section,
+        "腰・脚の通過候補・詳細診断",
+        diagnostics.bodyPassDiagnostics
+    );
+}
+
+addTextRow(
+    section,
+    "腰・脚の通過・検索開始インデックス",
+    diagnostics.bodyPassSearchStartIndex
+);
+
+addTextRow(
+    section,
+    "腰・脚の通過・検索終了インデックス",
+    diagnostics.bodyPassSearchEndIndex
+);
+
         if (
             takeOff.detected !== true &&
             diagnostics.takeOffCandidateIndex === undefined

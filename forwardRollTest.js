@@ -238,7 +238,7 @@
                 counts.noHip++;
             } else {
                 relativeX = (hip.x - box.x) / box.width;
-                relativeY = (hip.y - box.y) / box.width;
+                relativeY = (hip.y - box.y) / box.height;
 
             
 const horizontalInside =
@@ -318,7 +318,7 @@ const verticalInside =
         html += "</table></div>";
 
         html += "<p style='font-size:12px;color:#555'>";
-        html += "相対X=(腰X－箱X)÷箱幅、相対Y=(腰Y－箱Y)÷箱幅。";
+        html += "相対X=(腰X－箱X)÷箱幅、相対Y=(腰Y－箱Y)÷箱高さ。";
         html += "判定条件は相対Xが-0.30～2.10、相対Yが-0.75～0.75です。";
         html += "</p>";
 

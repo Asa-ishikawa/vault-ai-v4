@@ -2027,8 +2027,13 @@ const takeOff = detectTakeOff(
                 takeOffDiagnostics:
                     takeOff.diagnostics || [],
 
-                takeOffSinkingDetected:
-                    !!takeOff.sinkingDetected,
+                // 踏切の沈み込み診断
+sinkingDetected:
+    !!takeOff.sinkingDetected,
+
+takeOffSinkingDetected:
+    !!takeOff.sinkingDetected,
+  
 
                 takeOffRisingDetected:
                     !!takeOff.risingDetected,
@@ -2036,12 +2041,21 @@ const takeOff = detectTakeOff(
                 takeOffTransitionJointCount:
                     takeOff.transitionJointCount || 0,
 
-                bodyPassCandidateCount:
-                    bodyPass.candidateCount || 0,
+               bodyPassCandidateCount:
+    bodyPass.candidateCount || 0,
 
-                bodyPassBestScore:
-                    bodyPass.bestScore || 0,
+bodyPassBestScore:
+    bodyPass.bestScore || 0,
 
+// 腰・脚の通過候補の詳細診断
+bodyPassDiagnostics:
+    bodyPass.candidates || [],
+
+bodyPassSearchStartIndex:
+    bodyPass.searchStartIndex ?? null,
+
+bodyPassSearchEndIndex:
+    bodyPass.searchEndIndex ?? null,
                 stableVaultBox:
                     stableVault.detected
                         ? {
