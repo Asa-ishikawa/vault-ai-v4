@@ -1930,12 +1930,12 @@ const takeOffHipXValues =
 
 const takeOff = detectTakeOff(
     features,
-    hipValues,
-    kneeValues,
-    ankleValues,
-    leftAnkleValues,
-    rightAnkleValues,
-    hipXValues
+    takeOffHipValues,
+    takeOffKneeValues,
+    takeOffAnkleValues,
+    takeOffLeftAnkleValues,
+    takeOffRightAnkleValues,
+    takeOffHipXValues
 );
 
 
