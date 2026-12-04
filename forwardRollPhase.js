@@ -1,6 +1,6 @@
 
 /* =========================================================
-   forwardRollPhase.js Ver2.1
+   forwardRollPhase.js Ver2.2
    台上前転専用・動作フェーズ検出
 
    Ver2.1 変更点
@@ -19,7 +19,7 @@
 (function () {
     "use strict";
 
-    const VERSION = "2.1";
+    const VERSION = "2.2";
 
     let lastForwardRollPhaseResult = null;
 
@@ -731,358 +731,460 @@
     // xは右方向がプラス
     // -----------------------------------------------------
 
-
-function detectTakeOff(
-    features,
-    hipValues,
-    kneeValues,
-    ankleValues,
-    leftAnkleValues,
-    rightAnkleValues,
-    hipXValues
-) {
-    const searchStart = CONFIG.TAKEOFF_LOOKBACK;
-
-    const searchEnd = Math.min(
-        features.length - CONFIG.TAKEOFF_LOOKAHEAD - 1,
-        Math.floor(
-            features.length * CONFIG.TAKEOFF_SEARCH_RATE
-        )
-    );
-
-    const candidateDiagnostics = [];
-    const eligibleCandidates = [];
-
-    // y座標は下方向がプラス
-    // したがって、沈み込みはプラス、上昇はマイナス
-    const VELOCITY_THRESHOLD = 0.00015;
-
-    for (let i = searchStart; i <= searchEnd; i++) {
-        const previous = i - 1;
-
-        const ankleMove =
-            Number.isFinite(ankleValues[i]) &&
-            Number.isFinite(ankleValues[previous])
-                ? Math.abs(ankleValues[i] - ankleValues[previous])
-                : null;
-
-        const hipMove =
-            Number.isFinite(hipValues[i]) &&
-            Number.isFinite(hipValues[previous])
-                ? Math.abs(hipValues[i] - hipValues[previous])
-                : null;
-
-        const forwardMove =
-            Number.isFinite(hipXValues[i]) &&
-            Number.isFinite(hipXValues[previous])
-                ? hipXValues[i] - hipXValues[previous]
-                : null;
-
-        // 踏切後2フレームの上昇量
-        const leftRise =
-            Number.isFinite(leftAnkleValues[i]) &&
-            Number.isFinite(leftAnkleValues[i + 2])
-                ? leftAnkleValues[i] - leftAnkleValues[i + 2]
-                : null;
-
-        const rightRise =
-            Number.isFinite(rightAnkleValues[i]) &&
-            Number.isFinite(rightAnkleValues[i + 2])
-                ? rightAnkleValues[i] - rightAnkleValues[i + 2]
-                : null;
-
-        const hipRise =
-            Number.isFinite(hipValues[i]) &&
-            Number.isFinite(hipValues[i + 2])
-                ? hipValues[i] - hipValues[i + 2]
-                : null;
-
-        // 踏切前2フレームの平均速度
-        const leftPreVelocity =
-            getSegmentVelocity(
-                leftAnkleValues,
-                i - 2,
-                i
-            );
-
-        const rightPreVelocity =
-            getSegmentVelocity(
-                rightAnkleValues,
-                i - 2,
-                i
-            );
-
-        const hipPreVelocity =
-            getSegmentVelocity(
-                hipValues,
-                i - 2,
-                i
-            );
-
-        // 踏切後2フレームの平均速度
-        const leftPostVelocity =
-            getSegmentVelocity(
-                leftAnkleValues,
-                i,
-                i + 2
-            );
-
-        const rightPostVelocity =
-            getSegmentVelocity(
-                rightAnkleValues,
-                i,
-                i + 2
-            );
-
-        const hipPostVelocity =
-            getSegmentVelocity(
-                hipValues,
-                i,
-                i + 2
-            );
-
-        // 踏切後の上昇判定
-        const leftRising =
-            Number.isFinite(leftRise) &&
-            leftRise >= CONFIG.TAKEOFF_MIN_RISE;
-
-        const rightRising =
-            Number.isFinite(rightRise) &&
-            rightRise >= CONFIG.TAKEOFF_MIN_RISE;
-
-        const hipRising =
-            Number.isFinite(hipRise) &&
-            hipRise >= CONFIG.TAKEOFF_MIN_RISE;
-
-        // 踏切前の沈み込み判定
-        const leftSinking =
-            Number.isFinite(leftPreVelocity) &&
-            leftPreVelocity >= VELOCITY_THRESHOLD;
-
-        const rightSinking =
-            Number.isFinite(rightPreVelocity) &&
-            rightPreVelocity >= VELOCITY_THRESHOLD;
-
-        const hipSinking =
-            Number.isFinite(hipPreVelocity) &&
-            hipPreVelocity >= VELOCITY_THRESHOLD;
-
-        // 踏切後の上昇速度判定
-        const leftPostRising =
-            Number.isFinite(leftPostVelocity) &&
-            leftPostVelocity <= -VELOCITY_THRESHOLD;
-
-        const rightPostRising =
-            Number.isFinite(rightPostVelocity) &&
-            rightPostVelocity <= -VELOCITY_THRESHOLD;
-
-        const hipPostRising =
-            Number.isFinite(hipPostVelocity) &&
-            hipPostVelocity <= -VELOCITY_THRESHOLD;
-
-        const risingCount = [
-            leftRising,
-            rightRising,
-            hipRising
-        ].filter(Boolean).length;
-
-        const sinkingCount = [
-            leftSinking,
-            rightSinking,
-            hipSinking
-        ].filter(Boolean).length;
-
-        const postRisingCount = [
-            leftPostRising,
-            rightPostRising,
-            hipPostRising
-        ].filter(Boolean).length;
-
-        // 沈み込みから上昇への切り替わり
-        const transitionDetected =
-            sinkingCount >= 1 &&
-            postRisingCount >= 1;
-
-        // 足首・腰・前方移動の基本スコア
-        const ankleScore =
-            Number.isFinite(ankleMove)
-                ? ankleMove * CONFIG.TAKEOFF_ANKLE_WEIGHT
-                : 0;
-
-        const hipScore =
-            Number.isFinite(hipMove)
-                ? hipMove * CONFIG.TAKEOFF_HIP_WEIGHT
-                : 0;
-
-        const forwardScore =
-            Number.isFinite(forwardMove)
-                ? Math.max(0, forwardMove) *
-                    CONFIG.TAKEOFF_FORWARD_WEIGHT
-                : 0;
-
-        const movementScore =
-            ankleScore + hipScore + forwardScore;
-
-        // 上昇・切り替わりを加点
-        const candidateScore =
-            movementScore +
-            (leftRising ? 0.012 : 0) +
-            (rightRising ? 0.012 : 0) +
-            (hipRising ? 0.016 : 0) +
-            (transitionDetected ? 0.025 : 0);
-
-        const forwardDetected =
-            Number.isFinite(forwardMove) &&
-            forwardMove >= CONFIG.TAKEOFF_MIN_FORWARD;
-
-        // 両足の上昇、または片足＋腰の上昇
-        const risingEvidence =
-            (leftRising && rightRising) ||
-            (leftRising && hipRising) ||
-            (rightRising && hipRising);
-
-        const movementDetected =
-            movementScore >= CONFIG.TAKEOFF_MIN_MOVEMENT;
-
-      // 沈み込みから上昇への切り替わりを重視
-const eligible =
-    forwardDetected &&
-    transitionDetected &&
-    movementDetected;
-
-        const diagnostic = {
-            index: i,
-            frame: getFrameNumber(features[i].frame, i),
-
-            ankleMove: round(ankleMove),
-            hipMove: round(hipMove),
-            forwardMove: round(forwardMove),
-
-            leftRise: round(leftRise),
-            rightRise: round(rightRise),
-            hipRise: round(hipRise),
-
-            leftPreVelocity: round(leftPreVelocity),
-            rightPreVelocity: round(rightPreVelocity),
-            hipPreVelocity: round(hipPreVelocity),
-
-            leftPostVelocity: round(leftPostVelocity),
-            rightPostVelocity: round(rightPostVelocity),
-            hipPostVelocity: round(hipPostVelocity),
-
-            leftSinking,
-            rightSinking,
-            hipSinking,
-
-            leftRising,
-            rightRising,
-            hipRising,
-
-            leftPostRising,
-            rightPostRising,
-            hipPostRising,
-
-            sinkingCount,
-            risingCount,
-            postRisingCount,
-
-            transitionDetected,
-            risingEvidence,
-
-            ankleScore: round(ankleScore),
-            hipScore: round(hipScore),
-            forwardScore: round(forwardScore),
-
-            movementScore: round(movementScore),
-            candidateScore: round(candidateScore),
-
-            forwardDetected,
-            eligible
-        };
-
-        candidateDiagnostics.push(diagnostic);
-
-        if (eligible) {
-            eligibleCandidates.push(diagnostic);
-        }
-    }
-
-    // 時間順に並べる
-    eligibleCandidates.sort(
-        (a, b) => a.index - b.index
-    );
-
-    // 連続候補をグループ化
-    const clusters = [];
-    let currentCluster = [];
-
-    eligibleCandidates.forEach(candidate => {
-        if (currentCluster.length === 0) {
-            currentCluster.push(candidate);
-            return;
-        }
-
-        const previous =
-            currentCluster[currentCluster.length - 1];
-
-        if (candidate.index - previous.index <= 2) {
-            currentCluster.push(candidate);
-        } else {
-            clusters.push(currentCluster);
-            currentCluster = [candidate];
-        }
-    });
-
-    if (currentCluster.length > 0) {
-        clusters.push(currentCluster);
-    }
-
-    const sustainedClusters = clusters.filter(
-        cluster => cluster.length >= 2
-    );
-
-    // 最初に現れた連続候補を優先
-    let selectedCluster = null;
-
-    if (sustainedClusters.length > 0) {
-        selectedCluster = sustainedClusters[0];
-    } else if (eligibleCandidates.length > 0) {
-        selectedCluster = [eligibleCandidates[0]];
-    }
-
-    const bestCandidate =
-    eligibleCandidates.length > 0
-        ? eligibleCandidates.reduce(
-            (best, item) =>
-                item.candidateScore > best.candidateScore
-                    ? item
-                    : best,
-            eligibleCandidates[0]
-        )
-        : null;
-
-    if (!selectedCluster) {
-        const event = missingEvent(
-            "踏切後の上昇と前方移動を十分に確認できませんでした"
+    function detectTakeOff(
+        features,
+        hipValues,
+        kneeValues,
+        ankleValues,
+        leftAnkleValues,
+        rightAnkleValues,
+        hipXValues
+    ) {
+        const searchStart = CONFIG.TAKEOFF_LOOKBACK;
+
+        const searchEnd = Math.min(
+            features.length - CONFIG.TAKEOFF_LOOKAHEAD - 1,
+            Math.floor(
+                features.length * CONFIG.TAKEOFF_SEARCH_RATE
+            )
         );
 
-        event.searchStartIndex = searchStart;
-        event.searchEndIndex = searchEnd;
+        const candidateDiagnostics = [];
+        const eligibleCandidates = [];
+
+        // y座標は下方向がプラス
+        // したがって、沈み込みはプラス、上昇はマイナス
+        const VELOCITY_THRESHOLD = 0.00015;
+
+        for (let i = searchStart; i <= searchEnd; i++) {
+            const previous = i - 1;
+
+            const ankleMove =
+                Number.isFinite(ankleValues[i]) &&
+                Number.isFinite(ankleValues[previous])
+                    ? Math.abs(ankleValues[i] - ankleValues[previous])
+                    : null;
+
+            const hipMove =
+                Number.isFinite(hipValues[i]) &&
+                Number.isFinite(hipValues[previous])
+                    ? Math.abs(hipValues[i] - hipValues[previous])
+                    : null;
+
+            const forwardMove =
+                Number.isFinite(hipXValues[i]) &&
+                Number.isFinite(hipXValues[previous])
+                    ? hipXValues[i] - hipXValues[previous]
+                    : null;
+
+            // 踏切後2フレームの上昇量
+            const leftRise =
+                Number.isFinite(leftAnkleValues[i]) &&
+                Number.isFinite(leftAnkleValues[i + 2])
+                    ? leftAnkleValues[i] - leftAnkleValues[i + 2]
+                    : null;
+
+            const rightRise =
+                Number.isFinite(rightAnkleValues[i]) &&
+                Number.isFinite(rightAnkleValues[i + 2])
+                    ? rightAnkleValues[i] - rightAnkleValues[i + 2]
+                    : null;
+
+            const hipRise =
+                Number.isFinite(hipValues[i]) &&
+                Number.isFinite(hipValues[i + 2])
+                    ? hipValues[i] - hipValues[i + 2]
+                    : null;
+
+            // 踏切前2フレームの平均速度
+            const leftPreVelocity =
+                getSegmentVelocity(
+                    leftAnkleValues,
+                    i - 2,
+                    i
+                );
+
+            const rightPreVelocity =
+                getSegmentVelocity(
+                    rightAnkleValues,
+                    i - 2,
+                    i
+                );
+
+            const hipPreVelocity =
+                getSegmentVelocity(
+                    hipValues,
+                    i - 2,
+                    i
+                );
+
+            // 踏切後2フレームの平均速度
+            const leftPostVelocity =
+                getSegmentVelocity(
+                    leftAnkleValues,
+                    i,
+                    i + 2
+                );
+
+            const rightPostVelocity =
+                getSegmentVelocity(
+                    rightAnkleValues,
+                    i,
+                    i + 2
+                );
+
+            const hipPostVelocity =
+                getSegmentVelocity(
+                    hipValues,
+                    i,
+                    i + 2
+                );
+
+            // 踏切後の上昇判定
+            const leftRising =
+                Number.isFinite(leftRise) &&
+                leftRise >= CONFIG.TAKEOFF_MIN_RISE;
+
+            const rightRising =
+                Number.isFinite(rightRise) &&
+                rightRise >= CONFIG.TAKEOFF_MIN_RISE;
+
+            const hipRising =
+                Number.isFinite(hipRise) &&
+                hipRise >= CONFIG.TAKEOFF_MIN_RISE;
+
+            // 踏切前の沈み込み判定
+            const leftSinking =
+                Number.isFinite(leftPreVelocity) &&
+                leftPreVelocity >= VELOCITY_THRESHOLD;
+
+            const rightSinking =
+                Number.isFinite(rightPreVelocity) &&
+                rightPreVelocity >= VELOCITY_THRESHOLD;
+
+            const hipSinking =
+                Number.isFinite(hipPreVelocity) &&
+                hipPreVelocity >= VELOCITY_THRESHOLD;
+
+            // 踏切後の上昇速度判定
+            const leftPostRising =
+                Number.isFinite(leftPostVelocity) &&
+                leftPostVelocity <= -VELOCITY_THRESHOLD;
+
+            const rightPostRising =
+                Number.isFinite(rightPostVelocity) &&
+                rightPostVelocity <= -VELOCITY_THRESHOLD;
+
+            const hipPostRising =
+                Number.isFinite(hipPostVelocity) &&
+                hipPostVelocity <= -VELOCITY_THRESHOLD;
+
+            const risingCount = [
+                leftRising,
+                rightRising,
+                hipRising
+            ].filter(Boolean).length;
+
+            const sinkingCount = [
+                leftSinking,
+                rightSinking,
+                hipSinking
+            ].filter(Boolean).length;
+
+            const postRisingCount = [
+                leftPostRising,
+                rightPostRising,
+                hipPostRising
+            ].filter(Boolean).length;
+
+            // 沈み込みから上昇への切り替わり
+            const transitionDetected =
+                sinkingCount >= 1 &&
+                postRisingCount >= 1;
+
+            // 足首・腰・前方移動の基本スコア
+            const ankleScore =
+                Number.isFinite(ankleMove)
+                    ? ankleMove * CONFIG.TAKEOFF_ANKLE_WEIGHT
+                    : 0;
+
+            const hipScore =
+                Number.isFinite(hipMove)
+                    ? hipMove * CONFIG.TAKEOFF_HIP_WEIGHT
+                    : 0;
+
+            const forwardScore =
+                Number.isFinite(forwardMove)
+                    ? Math.max(0, forwardMove) *
+                        CONFIG.TAKEOFF_FORWARD_WEIGHT
+                    : 0;
+
+            const movementScore =
+                ankleScore + hipScore + forwardScore;
+
+            // 上昇・切り替わりを加点
+            const candidateScore =
+                movementScore +
+                (leftRising ? 0.012 : 0) +
+                (rightRising ? 0.012 : 0) +
+                (hipRising ? 0.016 : 0) +
+                (transitionDetected ? 0.025 : 0);
+
+            const forwardDetected =
+                Number.isFinite(forwardMove) &&
+                forwardMove >= CONFIG.TAKEOFF_MIN_FORWARD;
+
+            // 両足の上昇、または片足＋腰の上昇
+            const risingEvidence =
+                (leftRising && rightRising) ||
+                (leftRising && hipRising) ||
+                (rightRising && hipRising);
+
+            const movementDetected =
+                movementScore >= CONFIG.TAKEOFF_MIN_MOVEMENT;
+
+            // 沈み込みから上昇への切り替わりを重視
+            const eligible =
+                forwardDetected &&
+                transitionDetected &&
+                movementDetected;
+
+            const diagnostic = {
+                index: i,
+                frame: getFrameNumber(features[i].frame, i),
+
+                ankleMove: round(ankleMove),
+                hipMove: round(hipMove),
+                forwardMove: round(forwardMove),
+
+                leftRise: round(leftRise),
+                rightRise: round(rightRise),
+                hipRise: round(hipRise),
+
+                leftPreVelocity: round(leftPreVelocity),
+                rightPreVelocity: round(rightPreVelocity),
+                hipPreVelocity: round(hipPreVelocity),
+
+                leftPostVelocity: round(leftPostVelocity),
+                rightPostVelocity: round(rightPostVelocity),
+                hipPostVelocity: round(hipPostVelocity),
+
+                leftSinking,
+                rightSinking,
+                hipSinking,
+
+                leftRising,
+                rightRising,
+                hipRising,
+
+                leftPostRising,
+                rightPostRising,
+                hipPostRising,
+
+                sinkingCount,
+                risingCount,
+                postRisingCount,
+
+                transitionDetected,
+                risingEvidence,
+
+                ankleScore: round(ankleScore),
+                hipScore: round(hipScore),
+                forwardScore: round(forwardScore),
+
+                movementScore: round(movementScore),
+                candidateScore: round(candidateScore),
+
+                forwardDetected,
+                eligible
+            };
+
+            candidateDiagnostics.push(diagnostic);
+
+            if (eligible) {
+                eligibleCandidates.push(diagnostic);
+            }
+        }
+
+        // 時間順に並べる
+        eligibleCandidates.sort(
+            (a, b) => a.index - b.index
+        );
+
+        // 連続候補をグループ化
+        const clusters = [];
+        let currentCluster = [];
+
+        eligibleCandidates.forEach(candidate => {
+            if (currentCluster.length === 0) {
+                currentCluster.push(candidate);
+                return;
+            }
+
+            const previous =
+                currentCluster[currentCluster.length - 1];
+
+            if (candidate.index - previous.index <= 2) {
+                currentCluster.push(candidate);
+            } else {
+                clusters.push(currentCluster);
+                currentCluster = [candidate];
+            }
+        });
+
+        if (currentCluster.length > 0) {
+            clusters.push(currentCluster);
+        }
+
+        const sustainedClusters = clusters.filter(
+            cluster => cluster.length >= 2
+        );
+
+        // 最初に現れた連続候補を優先
+        let selectedCluster = null;
+
+        if (sustainedClusters.length > 0) {
+            selectedCluster = sustainedClusters[0];
+        } else if (eligibleCandidates.length > 0) {
+            selectedCluster = [eligibleCandidates[0]];
+        }
+
+        const bestCandidate =
+            eligibleCandidates.length > 0
+                ? eligibleCandidates.reduce(
+                    (best, item) =>
+                        item.candidateScore > best.candidateScore
+                            ? item
+                            : best,
+                    eligibleCandidates[0]
+                )
+                : null;
+
+        if (!selectedCluster) {
+            const event = missingEvent(
+                "踏切後の上昇と前方移動を十分に確認できませんでした"
+            );
+
+            event.searchStartIndex = searchStart;
+            event.searchEndIndex = searchEnd;
+
+            event.candidateIndex =
+                bestCandidate ? bestCandidate.index : null;
+
+            event.candidateScore =
+                bestCandidate ? bestCandidate.candidateScore : null;
+
+            event.selectedIndex = null;
+            event.clusterLength = 0;
+
+            event.sinkingDetected = null;
+            event.sinkingStatus = "判定不能";
+            event.risingDetected = false;
+            event.transitionDetected = false;
+            event.transitionJointCount = 0;
+
+            event.diagnostics =
+                candidateDiagnostics
+                    .slice()
+                    .sort((a, b) =>
+                        b.candidateScore - a.candidateScore
+                    )
+                    .slice(0, 10);
+
+            event.takeOffSignals = null;
+
+            return event;
+        }
+
+        // 採用フレーム
+        const selected = selectedCluster[0];
+
+        const confidence = clamp(
+            0.38 +
+            Math.min(0.18, selected.movementScore * 0.20) +
+            Math.min(0.12, selectedCluster.length * 0.04) +
+            (selected.transitionDetected ? 0.05 : 0),
+            0.35,
+            0.78
+        );
+
+        const event = makeEvent(
+            features.map(f => f.frame),
+            selected.index,
+            confidence,
+            "踏切前後の上下動と前方移動から踏切候補を推定"
+        );
 
         event.candidateIndex =
-            bestCandidate ? bestCandidate.index : null;
+            bestCandidate ? bestCandidate.index : selected.index;
 
         event.candidateScore =
             bestCandidate ? bestCandidate.candidateScore : null;
 
-        event.selectedIndex = null;
-        event.clusterLength = 0;
+        event.selectedIndex = selected.index;
+        event.selectedFrame = selected.frame;
 
-        event.sinkingDetected = null;
-        event.sinkingStatus = "判定不能";
-        event.risingDetected = false;
-        event.transitionDetected = false;
-        event.transitionJointCount = 0;
+        event.clusterStartIndex = selectedCluster[0].index;
+
+        event.clusterEndIndex =
+            selectedCluster[selectedCluster.length - 1].index;
+
+        event.clusterLength = selectedCluster.length;
+
+        event.sinkingDetected =
+            selected.sinkingCount >= 1;
+
+        event.sinkingStatus =
+            selected.sinkingCount >= 1
+                ? "確認"
+                : "明確な沈み込みは未確認";
+
+        event.risingDetected =
+            selected.risingEvidence;
+
+        event.transitionDetected =
+            selected.transitionDetected;
+
+        event.transitionJointCount =
+            selected.postRisingCount;
+
+        event.takeOffSignals = {
+            ankleMove: selected.ankleMove,
+            hipMove: selected.hipMove,
+            forwardMove: selected.forwardMove,
+
+            leftRise: selected.leftRise,
+            rightRise: selected.rightRise,
+            hipRise: selected.hipRise,
+
+            leftPreVelocity: selected.leftPreVelocity,
+            rightPreVelocity: selected.rightPreVelocity,
+            hipPreVelocity: selected.hipPreVelocity,
+
+            leftPostVelocity: selected.leftPostVelocity,
+            rightPostVelocity: selected.rightPostVelocity,
+            hipPostVelocity: selected.hipPostVelocity,
+
+            leftSinking: selected.leftSinking,
+            rightSinking: selected.rightSinking,
+            hipSinking: selected.hipSinking,
+
+            leftRising: selected.leftRising,
+            rightRising: selected.rightRising,
+            hipRising: selected.hipRising,
+
+            sinkingCount: selected.sinkingCount,
+            risingCount: selected.risingCount,
+            postRisingCount: selected.postRisingCount,
+
+            transitionDetected: selected.transitionDetected,
+
+            ankleScore: selected.ankleScore,
+            hipScore: selected.hipScore,
+            forwardScore: selected.forwardScore,
+
+            movementScore: selected.movementScore
+        };
 
         event.diagnostics =
             candidateDiagnostics
@@ -1092,114 +1194,117 @@ const eligible =
                 )
                 .slice(0, 10);
 
-        event.takeOffSignals = null;
+        event.clusterDiagnostics = selectedCluster;
 
         return event;
     }
 
-    // 採用フレーム
-    const selected = selectedCluster[0];
+    // -----------------------------------------------------
+    // 手首の全フレーム診断
+    // 検出範囲外・visibility不足も記録し、未検出理由を区別する
+    // -----------------------------------------------------
 
-    const confidence = clamp(
-        0.38 +
-        Math.min(0.18, selected.movementScore * 0.20) +
-        Math.min(0.12, selectedCluster.length * 0.04) +
-        (selected.transitionDetected ? 0.05 : 0),
-        0.35,
-        0.78
-    );
+    function buildWristTrackingDiagnostics(features) {
+        const tracking = [];
 
-    const event = makeEvent(
-        features.map(f => f.frame),
-        selected.index,
-        confidence,
-        "踏切前後の上下動と前方移動から踏切候補を推定"
-    );
+        features.forEach(function (f) {
+            const box = f.box;
+            const landmarks = f.frame && Array.isArray(f.frame.landmarks)
+                ? f.frame.landmarks
+                : [];
 
-    event.candidateIndex =
-        bestCandidate ? bestCandidate.index : selected.index;
+            [
+                { side: "left", landmarkIndex: 15 },
+                { side: "right", landmarkIndex: 16 }
+            ].forEach(function (item) {
+                const raw = landmarks[item.landmarkIndex];
+                const available = !!(
+                    raw &&
+                    Number.isFinite(raw.x) &&
+                    Number.isFinite(raw.y)
+                );
 
-    event.candidateScore =
-        bestCandidate ? bestCandidate.candidateScore : null;
+                if (!available) {
+                    tracking.push({
+                        index: f.index,
+                        frame: getFrameNumber(f.frame, f.index),
+                        side: item.side,
+                        landmarkIndex: item.landmarkIndex,
+                        landmarkAvailable: false,
+                        visibility: null,
+                        passesVisibility: false,
+                        hasVaultBox: !!box,
+                        relativeX: null,
+                        relativeY: null,
+                        inCandidateArea: false,
+                        boxEstimated: !!f.boxEstimated,
+                        reason: "手首ランドマークの座標なし"
+                    });
+                    return;
+                }
 
-    event.selectedIndex = selected.index;
-    event.selectedFrame = selected.frame;
+                const visibility = Number.isFinite(raw.visibility)
+                    ? raw.visibility
+                    : 1;
+                const passesVisibility =
+                    visibility >= CONFIG.MIN_VISIBILITY;
 
-    event.clusterStartIndex = selectedCluster[0].index;
+                let relativeX = null;
+                let relativeY = null;
+                let position = null;
 
-    event.clusterEndIndex =
-        selectedCluster[selectedCluster.length - 1].index;
+                if (box) {
+                    relativeX = (raw.x - box.x) / box.width;
+                    relativeY = (raw.y - box.y) / box.height;
 
-    event.clusterLength = selectedCluster.length;
+                    if (passesVisibility) {
+                        position = evaluateHandPosition(
+                            {
+                                x: raw.x,
+                                y: raw.y,
+                                visibility: visibility
+                            },
+                            box
+                        );
+                    }
+                }
 
-    event.sinkingDetected =
-        selected.sinkingCount >= 1;
+                let reason = "着手候補範囲内";
+                if (!passesVisibility) {
+                    reason = "visibilityが基準未満";
+                } else if (!box) {
+                    reason = "跳び箱位置なし";
+                } else if (!position) {
+                    reason = "着手候補範囲外";
+                }
 
-    event.sinkingStatus =
-        selected.sinkingCount >= 1
-            ? "確認"
-            : "明確な沈み込みは未確認";
+                tracking.push({
+                    index: f.index,
+                    frame: getFrameNumber(f.frame, f.index),
+                    side: item.side,
+                    landmarkIndex: item.landmarkIndex,
+                    landmarkAvailable: true,
+                    visibility: round(visibility),
+                    passesVisibility: passesVisibility,
+                    hasVaultBox: !!box,
+                    x: round(raw.x),
+                    y: round(raw.y),
+                    relativeX: Number.isFinite(relativeX)
+                        ? round(relativeX)
+                        : null,
+                    relativeY: Number.isFinite(relativeY)
+                        ? round(relativeY)
+                        : null,
+                    inCandidateArea: !!position,
+                    candidateArea: position ? position.type : null,
+                    boxEstimated: !!f.boxEstimated,
+                    reason: reason
+                });
+            });
+        });
 
-    event.risingDetected =
-        selected.risingEvidence;
-
-    event.transitionDetected =
-        selected.transitionDetected;
-
-    event.transitionJointCount =
-        selected.postRisingCount;
-
-    event.takeOffSignals = {
-        ankleMove: selected.ankleMove,
-        hipMove: selected.hipMove,
-        forwardMove: selected.forwardMove,
-
-        leftRise: selected.leftRise,
-        rightRise: selected.rightRise,
-        hipRise: selected.hipRise,
-
-        leftPreVelocity: selected.leftPreVelocity,
-        rightPreVelocity: selected.rightPreVelocity,
-        hipPreVelocity: selected.hipPreVelocity,
-
-        leftPostVelocity: selected.leftPostVelocity,
-        rightPostVelocity: selected.rightPostVelocity,
-        hipPostVelocity: selected.hipPostVelocity,
-
-        leftSinking: selected.leftSinking,
-        rightSinking: selected.rightSinking,
-        hipSinking: selected.hipSinking,
-
-        leftRising: selected.leftRising,
-        rightRising: selected.rightRising,
-        hipRising: selected.hipRising,
-
-        sinkingCount: selected.sinkingCount,
-        risingCount: selected.risingCount,
-        postRisingCount: selected.postRisingCount,
-
-        transitionDetected: selected.transitionDetected,
-
-        ankleScore: selected.ankleScore,
-        hipScore: selected.hipScore,
-        forwardScore: selected.forwardScore,
-
-        movementScore: selected.movementScore
-    };
-
-    event.diagnostics =
-        candidateDiagnostics
-            .slice()
-            .sort((a, b) =>
-                b.candidateScore - a.candidateScore
-            )
-            .slice(0, 10);
-
-    event.clusterDiagnostics = selectedCluster;
-
-    return event;
-}
-
+        return tracking;
+    }
 
     // -----------------------------------------------------
     // 着手候補
@@ -1207,6 +1312,7 @@ const eligible =
 
     function detectHandContact(features) {
         const candidates = [];
+        const wristTracking = buildWristTrackingDiagnostics(features);
 
         features.forEach(function (f) {
             f.handCandidates.forEach(function (hand) {
@@ -1267,7 +1373,8 @@ const eligible =
                     "左右の手首が跳び箱の上面・角・側面境界の候補範囲に入りませんでした"
                 ),
                 candidates: [],
-                nearestCandidates: []
+                nearestCandidates: [],
+                wristTracking: wristTracking
             };
         }
 
@@ -1322,7 +1429,8 @@ const eligible =
                     boxEstimated: c.boxEstimated
                 };
             }),
-            nearestCandidates: candidates.slice(0, 10)
+            nearestCandidates: candidates.slice(0, 10),
+            wristTracking: wristTracking
         };
     }
 
@@ -1901,44 +2009,40 @@ const eligible =
             ? handResult.event.index
             : -1;
 
-       
-// Ver2.1：踏切検出専用の未平滑化データ
-// 着地など、ほかの処理には従来の平滑化データを使用する
-const takeOffHipValues =
-    features.map(f => f.hip ? f.hip.y : null);
+        // Ver2.1：踏切検出専用の未平滑化データ
+        // 着地など、ほかの処理には従来の平滑化データを使用する
+        const takeOffHipValues =
+            features.map(f => f.hip ? f.hip.y : null);
 
-const takeOffKneeValues =
-    features.map(f => f.knee ? f.knee.y : null);
+        const takeOffKneeValues =
+            features.map(f => f.knee ? f.knee.y : null);
 
-const takeOffAnkleValues =
-    features.map(f => f.ankle ? f.ankle.y : null);
+        const takeOffAnkleValues =
+            features.map(f => f.ankle ? f.ankle.y : null);
 
-const takeOffLeftAnkleValues =
-    features.map(f =>
-        f.leftAnkle ? f.leftAnkle.y : null
-    );
+        const takeOffLeftAnkleValues =
+            features.map(f =>
+                f.leftAnkle ? f.leftAnkle.y : null
+            );
 
-const takeOffRightAnkleValues =
-    features.map(f =>
-        f.rightAnkle ? f.rightAnkle.y : null
-    );
+        const takeOffRightAnkleValues =
+            features.map(f =>
+                f.rightAnkle ? f.rightAnkle.y : null
+            );
 
-const takeOffHipXValues =
-    features.map(f => f.hip ? f.hip.x : null);
+        const takeOffHipXValues =
+            features.map(f => f.hip ? f.hip.x : null);
 
-// 踏切検出は着手候補に依存しない
-
-const takeOff = detectTakeOff(
-    features,
-    takeOffHipValues,
-    takeOffKneeValues,
-    takeOffAnkleValues,
-    takeOffLeftAnkleValues,
-    takeOffRightAnkleValues,
-    takeOffHipXValues
-);
-
-
+        // 踏切検出は着手候補に依存しない
+        const takeOff = detectTakeOff(
+            features,
+            takeOffHipValues,
+            takeOffKneeValues,
+            takeOffAnkleValues,
+            takeOffLeftAnkleValues,
+            takeOffRightAnkleValues,
+            takeOffHipXValues
+        );
 
         const landing = detectLanding(
             features,
@@ -2015,6 +2119,31 @@ const takeOff = detectTakeOff(
                 handCandidateCount:
                     handResult.candidates.length,
 
+                // 左右の手首を全フレームで診断
+                wristTracking:
+                    handResult.wristTracking || [],
+
+                wristTrackingSummary: {
+                    leftAvailable: (handResult.wristTracking || []).filter(
+                        item => item.side === "left" && item.landmarkAvailable
+                    ).length,
+                    rightAvailable: (handResult.wristTracking || []).filter(
+                        item => item.side === "right" && item.landmarkAvailable
+                    ).length,
+                    leftPassesVisibility: (handResult.wristTracking || []).filter(
+                        item => item.side === "left" && item.passesVisibility
+                    ).length,
+                    rightPassesVisibility: (handResult.wristTracking || []).filter(
+                        item => item.side === "right" && item.passesVisibility
+                    ).length,
+                    leftInCandidateArea: (handResult.wristTracking || []).filter(
+                        item => item.side === "left" && item.inCandidateArea
+                    ).length,
+                    rightInCandidateArea: (handResult.wristTracking || []).filter(
+                        item => item.side === "right" && item.inCandidateArea
+                    ).length
+                },
+
                 takeOffSignals:
                     takeOff.takeOffSignals || null,
 
@@ -2028,12 +2157,11 @@ const takeOff = detectTakeOff(
                     takeOff.diagnostics || [],
 
                 // 踏切の沈み込み診断
-sinkingDetected:
-    !!takeOff.sinkingDetected,
+                sinkingDetected:
+                    !!takeOff.sinkingDetected,
 
-takeOffSinkingDetected:
-    !!takeOff.sinkingDetected,
-  
+                takeOffSinkingDetected:
+                    !!takeOff.sinkingDetected,
 
                 takeOffRisingDetected:
                     !!takeOff.risingDetected,
@@ -2041,21 +2169,22 @@ takeOffSinkingDetected:
                 takeOffTransitionJointCount:
                     takeOff.transitionJointCount || 0,
 
-               bodyPassCandidateCount:
-    bodyPass.candidateCount || 0,
+                bodyPassCandidateCount:
+                    bodyPass.candidateCount || 0,
 
-bodyPassBestScore:
-    bodyPass.bestScore || 0,
+                bodyPassBestScore:
+                    bodyPass.bestScore || 0,
 
-// 腰・脚の通過候補の詳細診断
-bodyPassDiagnostics:
-    bodyPass.candidates || [],
+                // 腰・脚の通過候補の詳細診断
+                bodyPassDiagnostics:
+                    bodyPass.candidates || [],
 
-bodyPassSearchStartIndex:
-    bodyPass.searchStartIndex ?? null,
+                bodyPassSearchStartIndex:
+                    bodyPass.searchStartIndex ?? null,
 
-bodyPassSearchEndIndex:
-    bodyPass.searchEndIndex ?? null,
+                bodyPassSearchEndIndex:
+                    bodyPass.searchEndIndex ?? null,
+
                 stableVaultBox:
                     stableVault.detected
                         ? {
