@@ -1,7 +1,7 @@
 
 // ============================================================
 // 跳び箱AI採点システム
-// forwardRollMetrics.js Ver1.1
+// forwardRollMetrics.js Ver1.2
 //
 // 台上前転専用・動作特徴量分析
 //
@@ -32,7 +32,7 @@
 
     "use strict";
 
-    const VERSION = "1.1";
+    const VERSION = "1.2";
 
     const CONFIG = {
         MIN_VISIBILITY: 0.35,
@@ -704,8 +704,10 @@
         };
     }
 
+   
     // --------------------------------------------------------
     // ③ 回転姿勢の特徴
+    // Ver1.2：回転区間全体の膝角度を分析
     // --------------------------------------------------------
 
     function analyzeRotation(
@@ -723,6 +725,15 @@
                 start: start,
                 end: end,
                 reason: "回転開始または終了の候補がありません"
+            };
+        }
+
+        if (end.index < start.index) {
+            return {
+                available: false,
+                start: start,
+                end: end,
+                reason: "回転開始と終了の順序が正しくありません"
             };
         }
 
@@ -780,20 +791,142 @@
 
         const trunkAngles = [];
 
+        // 回転区間全体の膝角度を調べる
+        const kneeAngleHistory = [];
+
+        let minimumKneeAngle = null;
+        let minimumKneeAngleIndex = null;
+        let minimumKneeAngleFrame = null;
+
+        let minimumLeftKneeAngle = null;
+        let minimumLeftKneeAngleIndex = null;
+        let minimumLeftKneeAngleFrame = null;
+
+        let minimumRightKneeAngle = null;
+        let minimumRightKneeAngleIndex = null;
+        let minimumRightKneeAngleFrame = null;
+
+        let validKneeFrameCount = 0;
+        let leftKneeFrameCount = 0;
+        let rightKneeFrameCount = 0;
+
         for (
             let i = start.index;
             i <= end.index;
             i++
         ) {
-            const body = getBody(frames[i]);
-            const value = getTrunkAngle(body);
 
-            if (value !== null) {
-                trunkAngles.push(value);
+            const frame = frames[i];
+            const body = getBody(frame);
+
+            const trunkAngle = getTrunkAngle(body);
+
+            if (trunkAngle !== null) {
+                trunkAngles.push(trunkAngle);
+            }
+
+            const kneeAngles = getKneeAngles(frame);
+
+            const averageAngle = kneeAngles.average;
+
+            if (Number.isFinite(averageAngle)) {
+
+                validKneeFrameCount++;
+
+                kneeAngleHistory.push({
+                    index: i,
+                    frame: Number.isFinite(frame.frame)
+                        ? frame.frame
+                        : i,
+                    average: averageAngle,
+                    left: kneeAngles.left,
+                    right: kneeAngles.right
+                });
+
+                if (
+                    minimumKneeAngle === null ||
+                    averageAngle < minimumKneeAngle
+                ) {
+                    minimumKneeAngle = averageAngle;
+                    minimumKneeAngleIndex = i;
+                    minimumKneeAngleFrame =
+                        Number.isFinite(frame.frame)
+                            ? frame.frame
+                            : i;
+                }
+            }
+
+            if (Number.isFinite(kneeAngles.left)) {
+
+                leftKneeFrameCount++;
+
+                if (
+                    minimumLeftKneeAngle === null ||
+                    kneeAngles.left < minimumLeftKneeAngle
+                ) {
+                    minimumLeftKneeAngle =
+                        kneeAngles.left;
+
+                    minimumLeftKneeAngleIndex = i;
+
+                    minimumLeftKneeAngleFrame =
+                        Number.isFinite(frame.frame)
+                            ? frame.frame
+                            : i;
+                }
+            }
+
+            if (Number.isFinite(kneeAngles.right)) {
+
+                rightKneeFrameCount++;
+
+                if (
+                    minimumRightKneeAngle === null ||
+                    kneeAngles.right < minimumRightKneeAngle
+                ) {
+                    minimumRightKneeAngle =
+                        kneeAngles.right;
+
+                    minimumRightKneeAngleIndex = i;
+
+                    minimumRightKneeAngleFrame =
+                        Number.isFinite(frame.frame)
+                            ? frame.frame
+                            : i;
+                }
             }
         }
 
+        // 最も曲がった瞬間から終了までの伸展量
+        const kneeExtensionFromMinimum =
+            minimumKneeAngle !== null &&
+            endKneeAngles.average !== null
+                ? round(
+                    endKneeAngles.average -
+                    minimumKneeAngle
+                )
+                : null;
+
+        const leftKneeExtensionFromMinimum =
+            minimumLeftKneeAngle !== null &&
+            endKneeAngles.left !== null
+                ? round(
+                    endKneeAngles.left -
+                    minimumLeftKneeAngle
+                )
+                : null;
+
+        const rightKneeExtensionFromMinimum =
+            minimumRightKneeAngle !== null &&
+            endKneeAngles.right !== null
+                ? round(
+                    endKneeAngles.right -
+                    minimumRightKneeAngle
+                )
+                : null;
+
         return {
+
             available:
                 startAngle !== null &&
                 endAngle !== null,
@@ -819,16 +952,68 @@
             hipKneeDistanceEnd:
                 round(endHipKnee),
 
+            // 従来の開始・終了角度を維持
             kneeAnglesStart: startKneeAngles,
 
             kneeAnglesEnd: endKneeAngles,
 
-            measuredFrameCount: trunkAngles.length,
+            // Ver1.2追加：回転区間全体の膝角度
+            minimumKneeAngle:
+                round(minimumKneeAngle),
+
+            minimumKneeAngleIndex:
+                minimumKneeAngleIndex,
+
+            minimumKneeAngleFrame:
+                minimumKneeAngleFrame,
+
+            minimumLeftKneeAngle:
+                round(minimumLeftKneeAngle),
+
+            minimumLeftKneeAngleIndex:
+                minimumLeftKneeAngleIndex,
+
+            minimumLeftKneeAngleFrame:
+                minimumLeftKneeAngleFrame,
+
+            minimumRightKneeAngle:
+                round(minimumRightKneeAngle),
+
+            minimumRightKneeAngleIndex:
+                minimumRightKneeAngleIndex,
+
+            minimumRightKneeAngleFrame:
+                minimumRightKneeAngleFrame,
+
+            kneeExtensionFromMinimum:
+                kneeExtensionFromMinimum,
+
+            leftKneeExtensionFromMinimum:
+                leftKneeExtensionFromMinimum,
+
+            rightKneeExtensionFromMinimum:
+                rightKneeExtensionFromMinimum,
+
+            validKneeFrameCount:
+                validKneeFrameCount,
+
+            leftKneeFrameCount:
+                leftKneeFrameCount,
+
+            rightKneeFrameCount:
+                rightKneeFrameCount,
+
+            kneeAngleHistory:
+                kneeAngleHistory,
+
+            measuredFrameCount:
+                trunkAngles.length,
 
             reason:
-                "体幹角度と肩・腰・膝の位置関係を取得しました。身体の丸まりや回転の滑らかさは動画で確認してください。"
+                "回転区間全体の体幹角度と膝角度を取得しました。最も膝が曲がった瞬間と、その後の伸展量を記録しています。"
         };
     }
+
 
     // --------------------------------------------------------
     // ④ 腰・脚の通過の特徴
