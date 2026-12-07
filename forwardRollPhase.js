@@ -1,6 +1,6 @@
 
 /* =========================================================
-   forwardRollPhase.js Ver2.2
+   forwardRollPhase.js Ver2.3
    台上前転専用・動作フェーズ検出
 
    Ver2.1 変更点
@@ -19,7 +19,7 @@
 (function () {
     "use strict";
 
-    const VERSION = "2.2";
+    const VERSION = "2.3";
 
     let lastForwardRollPhaseResult = null;
 
@@ -1553,32 +1553,35 @@
             );
         }
 
-        const referenceBox = stableVault.box;
-        const start = handIndex + 1;
+  const referenceBox = stableVault.box;
+const start = handIndex + 1;
+
 
         let end;
 
-        if (
-            rotationEndIndex >= start &&
-            rotationEndIndex < features.length
-        ) {
-            end = Math.min(
-                features.length - 1,
-                rotationEndIndex +
-                    CONFIG.BODY_PASS_AFTER_ROTATION
-            );
-        } else if (landingIndex >= start) {
-            end = landingIndex;
+        // Ver2.3：腰・脚の通過を探す範囲を拡大
+        if (landingIndex >= start) {
+            // 着地候補がある場合は、その直前まで探索
+            end = Math.max(start, landingIndex - 1);
         } else {
+            // 着地候補がない場合は、動画の85%まで探索
+            const fallbackEnd = Math.floor(
+                features.length * 0.85
+            );
+
+            const afterRotationEnd =
+                rotationEndIndex >= start &&
+                rotationEndIndex < features.length
+                    ? rotationEndIndex +
+                        CONFIG.BODY_PASS_AFTER_ROTATION
+                    : start;
+
             end = Math.min(
                 features.length - 1,
-                Math.floor(features.length * 0.70)
+                Math.max(fallbackEnd, afterRotationEnd)
             );
         }
 
-        if (landingIndex >= start) {
-            end = Math.min(end, landingIndex);
-        }
 
         const relativeYByIndex =
             new Array(features.length).fill(null);
