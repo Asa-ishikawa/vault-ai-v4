@@ -93,6 +93,7 @@
             displayKneeDiagnostics(metricsResult, area);
             displayRotationTrace(metricsResult, area);
             displayBodyDiagnostics(frames, result, area);
+            displayBodyPassScoreDiagnostics(metricsResult, result, area);
 
         } catch (error) {
             area.innerHTML =
@@ -982,5 +983,105 @@
     } else {
         initializeTest();
     }
+
+
+// ========================================
+// ④ 腰・脚の通過：実際の採点数値を表示
+// Ver1.6
+// ========================================
+function displayBodyPassScoreDiagnostics(metricsResult, phaseResult, area) {
+    if (!metricsResult || !metricsResult.metrics || !area) {
+        return;
+    }
+
+    const bodyPass = metricsResult.metrics.bodyPass;
+
+    if (!bodyPass) {
+        return;
+    }
+
+    const getY = (point) => {
+        if (!point || typeof point.y !== "number") {
+            return null;
+        }
+        return point.y;
+    };
+
+    const hipY = getY(bodyPass.hipRelativeToBox);
+    const kneeY = getY(bodyPass.kneeRelativeToBox);
+    const ankleY = getY(bodyPass.ankleRelativeToBox);
+
+    const isAbove = (value) => value !== null && value < 0;
+
+    const formatValue = (value) => {
+        return value === null ? "取得できず" : value.toFixed(3);
+    };
+
+    const judge = (value) => {
+        if (value === null) return "判定不能";
+        return isAbove(value) ? "上端より上" : "上端より下";
+    };
+
+    const detectedEvent =
+        phaseResult &&
+        phaseResult.detected &&
+        phaseResult.detected.bodyPass
+            ? phaseResult.detected.bodyPass
+            : null;
+
+    const frameNumber = detectedEvent
+        ? (detectedEvent.frame ?? detectedEvent.index ?? "不明")
+        : "不明";
+
+    const panel = document.createElement("div");
+
+    panel.style.marginTop = "12px";
+    panel.style.padding = "12px";
+    panel.style.border = "2px solid #d97706";
+    panel.style.borderRadius = "8px";
+    panel.style.background = "#fff7ed";
+    panel.style.color = "#333";
+    panel.style.lineHeight = "1.7";
+
+    panel.innerHTML = `
+        <h3 style="margin:0 0 8px;">
+            ④ 腰・脚の通過：採点実数値診断
+        </h3>
+
+        <p style="margin:4px 0;">
+            採点対象フレーム：Frame ${frameNumber}
+        </p>
+
+        <p style="margin:4px 0;">
+            腰：${formatValue(hipY)}
+            ／ ${judge(hipY)}
+        </p>
+
+        <p style="margin:4px 0;">
+            膝：${formatValue(kneeY)}
+            ／ ${judge(kneeY)}
+        </p>
+
+        <p style="margin:4px 0;">
+            足首：${formatValue(ankleY)}
+            ／ ${judge(ankleY)}
+        </p>
+
+        <hr style="border:0;border-top:1px solid #e5c49a;">
+
+        <p style="margin:4px 0;">
+            採点条件：相対Yが 0 未満なら「跳び箱上端より上」
+        </p>
+
+        <p style="margin:4px 0;">
+            腰：${isAbove(hipY) ? "○" : "×"}
+            ／ 膝：${isAbove(kneeY) ? "○" : "×"}
+            ／ 足首：${isAbove(ankleY) ? "○" : "×"}
+        </p>
+    `;
+
+    area.appendChild(panel);
+}
+
 
 })();
