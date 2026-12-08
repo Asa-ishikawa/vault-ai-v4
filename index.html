@@ -249,6 +249,27 @@
 
 <!-- 既存プログラム -->
 <script src="pose.js?v=9.2"></script>
+<script>
+(function () {
+    const result = {
+        startPose: typeof window.startPose,
+        clearPoseFrames: typeof window.clearPoseFrames,
+        getPoseFrames: typeof window.getPoseFrames
+    };
+
+    const box = document.createElement("div");
+    box.style.cssText =
+        "padding:12px;margin:10px;background:#fff3cd;border:1px solid #d6a500;border-radius:8px;";
+
+    box.innerHTML =
+        "<strong>pose.js読み込み診断</strong><br>" +
+        "startPose：" + result.startPose + "<br>" +
+        "clearPoseFrames：" + result.clearPoseFrames + "<br>" +
+        "getPoseFrames：" + result.getPoseFrames;
+
+    document.body.appendChild(box);
+})();
+</script>
 <script src="utils.js?v=5.9"></script>
 <script src="phase.js?v=7.0"></script>
 <script src="vaultDetector.js?v=8.2"></script>
