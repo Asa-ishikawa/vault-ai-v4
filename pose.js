@@ -706,11 +706,18 @@ function releaseAnalysisVideo(video) {
 // 応答しない場合に解析全体が停止することを防ぐ
 // ============================================================
 
-function sendPoseWithTimeout(poseInstance, image, timeoutMs = 10000) {
+function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
 
     return new Promise((resolve, reject) => {
 
         let completed = false;
+
+        console.log("MediaPipe送信直前", {
+            poseInstance: !!poseInstance,
+            image: !!image,
+            width: image ? image.width : null,
+            height: image ? image.height : null
+        });
 
         const timer = setTimeout(() => {
 
@@ -724,28 +731,50 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 10000) {
 
         }, timeoutMs);
 
-        poseInstance.send({ image })
-            .then(() => {
+        try {
+
+            const result = poseInstance.send({
+                image: image
+            });
+
+            console.log("MediaPipe send() 呼び出し完了");
+
+            result.then(() => {
 
                 if (completed) return;
 
                 completed = true;
                 clearTimeout(timer);
+
+                console.log("MediaPipe send() 完了");
+
                 resolve();
 
-            })
-            .catch(error => {
+            }).catch(error => {
 
                 if (completed) return;
 
                 completed = true;
                 clearTimeout(timer);
+
                 reject(error);
 
             });
 
+        } catch (error) {
+
+            if (completed) return;
+
+            completed = true;
+            clearTimeout(timer);
+
+            reject(error);
+
+        }
+
     });
 }
+
 
 
 async function startPose(video, canvas, ctx) {
