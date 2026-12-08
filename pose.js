@@ -1450,6 +1450,6 @@ window.waitForPoseComplete = waitForPoseComplete;
 
 console.log("pose.js Ver8.1 読み込み成功");
 
-
+console.log("★ pose.js 20秒確認版を読み込みました ★");
 
 
