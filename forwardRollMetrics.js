@@ -1,7 +1,7 @@
 
 // ============================================================
 // 跳び箱AI採点システム
-// forwardRollMetrics.js Ver1.3
+// forwardRollMetrics.js Ver1.4
 //
 // 台上前転専用・動作特徴量分析
 //
@@ -634,6 +634,16 @@
     // ② 着手の特徴
     // --------------------------------------------------------
 
+    
+    // --------------------------------------------------------
+    // ② 着手の特徴
+    // Ver1.4修正
+    // ・着手候補の前後3フレームを確認
+    // ・左右両方の手首が見えるフレームを優先
+    // ・着手候補に最も近いフレームを採用
+    // ・実際の着手候補フレームは変更しない
+    // --------------------------------------------------------
+
     function analyzeHandContact(frames, event, stableBox) {
 
         const info = getEventInfo(event, frames);
@@ -646,38 +656,137 @@
             };
         }
 
-        const frame = frames[info.index];
-        const body = getBody(frame);
-        const box = getBox(frame) || stableBox;
+        const windowData = getWindow(
+            frames,
+            info.index
+        );
 
-        if (!box) {
+        const candidates = [];
+
+        windowData.forEach(function (item) {
+
+            const box = item.box || stableBox;
+
+            if (!box) return;
+
+            const left = item.body.leftWrist;
+            const right = item.body.rightWrist;
+
+            const bothVisible = !!(left && right);
+
+            const oneVisible = !!(left || right);
+
+            if (!oneVisible) return;
+
+            const leftRelative = relativeToBox(left, box);
+            const rightRelative = relativeToBox(right, box);
+
+            const visibilityScore =
+                (
+                    (left ? left.visibility : 0) +
+                    (right ? right.visibility : 0)
+                ) / 2;
+
+            candidates.push({
+
+                index: item.index,
+
+                frame: Number.isFinite(item.frame.frame)
+                    ? item.frame.frame
+                    : item.index,
+
+                left: left,
+                right: right,
+
+                leftRelative: leftRelative,
+                rightRelative: rightRelative,
+
+                bothVisible: bothVisible,
+
+                visibilityScore: visibilityScore,
+
+                distanceFromCandidate:
+                    Math.abs(item.index - info.index),
+
+                box: box
+
+            });
+
+        });
+
+        if (candidates.length === 0) {
+
             return {
                 ...info,
                 available: false,
-                reason: "着手位置を比較する跳び箱情報がありません"
+                bothWristsVisible: false,
+                measuredIndex: null,
+                measuredFrame: null,
+                reason:
+                    "着手候補の前後3フレームで手首を取得できませんでした"
             };
         }
 
-        const left = body.leftWrist;
-        const right = body.rightWrist;
+        // 左右両方が見えるフレームを優先
+        const bothVisibleCandidates = candidates.filter(
+            item => item.bothVisible
+        );
 
-        const leftRelative = relativeToBox(left, box);
-        const rightRelative = relativeToBox(right, box);
+        const targetCandidates =
+            bothVisibleCandidates.length > 0
+                ? bothVisibleCandidates
+                : candidates;
+
+        // 着手候補に近い順。
+        // 同じ距離なら検出信頼度が高い方を優先。
+        targetCandidates.sort(function (a, b) {
+
+            if (
+                a.distanceFromCandidate !==
+                b.distanceFromCandidate
+            ) {
+                return (
+                    a.distanceFromCandidate -
+                    b.distanceFromCandidate
+                );
+            }
+
+            return (
+                b.visibilityScore -
+                a.visibilityScore
+            );
+
+        });
+
+        const selected = targetCandidates[0];
+
+        const left = selected.left;
+        const right = selected.right;
+        const box = selected.box;
+
+        const leftRelative = selected.leftRelative;
+        const rightRelative = selected.rightRelative;
 
         const wristDistance = distance(left, right);
 
         let relativeDifference = null;
 
         if (leftRelative && rightRelative) {
+
             relativeDifference = round(
-                Math.abs(leftRelative.x - rightRelative.x)
+                Math.abs(
+                    leftRelative.x -
+                    rightRelative.x
+                )
             );
+
         }
 
         return {
+
             ...info,
 
-            available: !!(left || right),
+            available: true,
 
             leftWrist: leftRelative,
 
@@ -693,14 +802,45 @@
             leftRightPositionDifference:
                 relativeDifference,
 
-            bothWristsVisible: !!(left && right),
+            bothWristsVisible:
+                selected.bothVisible,
 
-            window: summarizeWindow(
-                getWindow(frames, info.index)
-            ),
+            // 実際に手首を計測したフレーム
+            measuredIndex:
+                selected.index,
 
-            reason:
-                "左右の手首と跳び箱の相対位置を取得しました。実際の接触や支持力は映像だけでは確定できません。"
+            measuredFrame:
+                selected.frame,
+
+            // 着手候補から何フレーム離れているか
+            measurementFrameOffset:
+                selected.index - info.index,
+
+            // 採用したフレームの検出信頼度
+            measurementVisibility:
+                round(selected.visibilityScore),
+
+            // 左右両方が検出できたフレーム数
+            bothWristsCandidateCount:
+                bothVisibleCandidates.length,
+
+            // 前後の確認範囲
+            measurementWindow: {
+                startIndex: windowData.length > 0
+                    ? windowData[0].index
+                    : info.index,
+
+                endIndex: windowData.length > 0
+                    ? windowData[windowData.length - 1].index
+                    : info.index
+            },
+
+            window: summarizeWindow(windowData),
+
+            reason: selected.bothVisible
+                ? "着手候補の前後3フレームから左右両方の手首を確認できるフレームを取得しました。実際の接触・支持姿勢は動画で確認してください。"
+                : "着手候補の前後3フレームを確認しましたが、左右両方の手首を同時に取得できませんでした。判定を保留します。"
+
         };
     }
 
