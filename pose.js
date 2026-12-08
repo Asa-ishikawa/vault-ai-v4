@@ -16,6 +16,13 @@
 // ============================================================
 
 let pose = null;
+// ============================================================
+// Ver9.0：リアルタイム骨格表示専用Pose
+// ============================================================
+
+let displayPose = null;
+let activeDisplayCanvas = null;
+let activeDisplayCtx = null;
 let poseFrames = [];
 
 let frameCount = 0;
@@ -245,7 +252,7 @@ function waitForPoseComplete() {
 }
 
 // ============================================================
-// Poseの準備
+// 採点用Poseの準備
 // ============================================================
 
 function initializePose() {
@@ -264,7 +271,7 @@ function initializePose() {
         minTrackingConfidence: 0.6
     });
 
-    // 常に現在の解析対象を参照する
+    // 採点用の結果だけを保存する
     pose.onResults(results => {
 
         if (!analysisRunning) return;
@@ -283,7 +290,155 @@ function initializePose() {
         );
     });
 
-    console.log("MediaPipe Pose 初期化完了");
+    console.log("採点用MediaPipe Pose 初期化完了");
+}
+
+
+// ============================================================
+// Ver9.0：リアルタイム表示用Poseの準備
+// ============================================================
+
+function initializeDisplayPose(token) {
+
+    // 前回の表示用Poseが残っていれば解放
+    if (displayPose) {
+        try {
+            displayPose.close();
+        } catch (error) {
+            console.warn("表示用Pose解放エラー:", error);
+        }
+    }
+
+    displayPose = new Pose({
+        locateFile: file =>
+            `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+    });
+
+    displayPose.setOptions({
+        modelComplexity: 0,
+        smoothLandmarks: true,
+        enableSegmentation: false,
+        minDetectionConfidence: 0.6,
+        minTrackingConfidence: 0.6
+    });
+
+    displayPose.onResults(results => {
+
+        // 古い解析の結果は表示しない
+        if (token !== analysisToken) return;
+
+        if (!activeDisplayCanvas || !activeDisplayCtx) {
+            return;
+        }
+
+        const canvas = activeDisplayCanvas;
+        const ctx = activeDisplayCtx;
+
+        ctx.clearRect(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+        if (!results.poseLandmarks) return;
+
+        // 骨格の線
+        drawConnectors(
+            ctx,
+            results.poseLandmarks,
+            POSE_CONNECTIONS,
+            {
+                color: "#00ff00",
+                lineWidth: 4
+            }
+        );
+
+        // 骨格の点
+        drawLandmarks(
+            ctx,
+            results.poseLandmarks,
+            {
+                color: "#ff0000",
+                radius: 5
+            }
+        );
+    });
+
+    console.log("リアルタイム表示用Pose 初期化完了");
+}
+
+
+// ============================================================
+// Ver9.0：元動画に合わせたリアルタイム骨格表示
+// ============================================================
+
+function startDisplayLoop(video, canvas, ctx, token) {
+
+    let sending = false;
+    let lastSentTime = -1;
+
+    activeDisplayCanvas = canvas;
+    activeDisplayCtx = ctx;
+
+    const displayLoop = async () => {
+
+        if (token !== analysisToken) return;
+
+        if (!displayPose) return;
+
+        // 動画が再生されていない間は待機
+        if (
+            video.paused ||
+            video.ended ||
+            video.readyState < 2
+        ) {
+            requestAnimationFrame(displayLoop);
+            return;
+        }
+
+        // 前の処理が終わっていない場合は重ねて送信しない
+        if (sending) {
+            requestAnimationFrame(displayLoop);
+            return;
+        }
+
+        const currentTime = Number(video.currentTime);
+
+        // 同じ動画フレームを何度も送信しない
+        if (
+            lastSentTime >= 0 &&
+            Math.abs(currentTime - lastSentTime) < 0.08
+        ) {
+            requestAnimationFrame(displayLoop);
+            return;
+        }
+
+        lastSentTime = currentTime;
+        sending = true;
+
+        try {
+
+            await displayPose.send({
+                image: video
+            });
+
+        } catch (error) {
+
+            console.warn(
+                "リアルタイム骨格表示エラー:",
+                error
+            );
+
+        } finally {
+
+            sending = false;
+        }
+
+        requestAnimationFrame(displayLoop);
+    };
+
+    requestAnimationFrame(displayLoop);
 }
 
 // ============================================================
@@ -548,8 +703,10 @@ async function startPose(video, canvas, ctx) {
     activeToken = myToken;
 
     activeVideo = video;
-    activeCanvas = canvas;
-    activeCtx = ctx;
+
+// 表示用Canvas
+activeDisplayCanvas = canvas;
+activeDisplayCtx = ctx;
 
     if (!video || !canvas || !ctx) {
         throw new Error(
@@ -568,9 +725,26 @@ async function startPose(video, canvas, ctx) {
 
     activeFrameCanvas = frameCanvasInfo.canvas;
     activeFrameCtx = frameCanvasInfo.ctx;
+// 採点用Poseは専用Canvasに描画する
+activeCanvas = activeFrameCanvas;
+activeCtx = activeFrameCtx;
+   // ============================================================
+// Ver9.0：採点用と表示用のPoseを分離
+// ============================================================
 
-    // MediaPipeの準備
-    initializePose();
+// 採点用Pose
+initializePose();
+
+// リアルタイム表示用Pose
+initializeDisplayPose(myToken);
+
+// 元動画に合わせて骨格を表示
+startDisplayLoop(
+    video,
+    canvas,
+    ctx,
+    myToken
+);
 
     getPoseDiagnosticElement();
 
@@ -1071,6 +1245,20 @@ if (activeProcessingVideo) {
 activeVideo = null;
     activeCanvas = null;
     activeCtx = null;
+    // Ver9.0：表示用Canvasを解除
+activeDisplayCanvas = null;
+activeDisplayCtx = null;
+
+// 表示用Poseを解放
+if (displayPose) {
+    try {
+        displayPose.close();
+    } catch (error) {
+        console.warn("表示用Pose解放エラー:", error);
+    }
+
+    displayPose = null;
+}
 
     // Ver7.3：解析Canvas情報も解除
     activeFrameCanvas = null;
