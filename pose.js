@@ -278,11 +278,13 @@ function initializePose() {
         minTrackingConfidence: 0.6
     });
 
-    // 採点用の結果だけを保存する
     pose.onResults(results => {
 
-        if (!analysisRunning) return;
+        window.poseAnalysisStage = "採点用onResults受信";
+        window.poseAnalysisExitReason = "骨格検出結果を受信";
+        updatePoseDiagnostic(activeVideo);
 
+        if (!analysisRunning) return;
         if (activeToken !== analysisToken) return;
 
         if (!activeVideo || !activeCanvas || !activeCtx) {
@@ -297,9 +299,9 @@ function initializePose() {
         );
     });
 
-    console.log("採点用MediaPipe Pose 初期化完了");
+    window.poseAnalysisStage = "採点用Pose初期化完了";
+    updatePoseDiagnostic(activeVideo);
 }
-
 
 // ============================================================
 // Ver9.0：リアルタイム表示用Poseの準備
@@ -712,18 +714,20 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
 
         let completed = false;
 
-        console.log("MediaPipe送信直前", {
-            poseInstance: !!poseInstance,
-            image: !!image,
-            width: image ? image.width : null,
-            height: image ? image.height : null
-        });
+        window.poseAnalysisStage = "MediaPipe送信直前";
+        updatePoseDiagnostic(activeVideo);
 
         const timer = setTimeout(() => {
 
             if (completed) return;
 
             completed = true;
+
+            window.poseAnalysisStage = "MediaPipe応答タイムアウト";
+            window.poseAnalysisExitReason =
+                `${timeoutMs / 1000}秒以内にMediaPipeの応答なし`;
+
+            updatePoseDiagnostic(activeVideo);
 
             reject(new Error(
                 `MediaPipeの処理が${timeoutMs / 1000}秒以内に完了しませんでした。`
@@ -737,7 +741,9 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
                 image: image
             });
 
-            console.log("MediaPipe send() 呼び出し完了");
+            window.poseAnalysisStage =
+                "MediaPipe送信呼び出し成功・応答待ち";
+            updatePoseDiagnostic(activeVideo);
 
             result.then(() => {
 
@@ -746,7 +752,10 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
                 completed = true;
                 clearTimeout(timer);
 
-                console.log("MediaPipe send() 完了");
+                window.poseAnalysisStage = "MediaPipe送信完了";
+                window.poseAnalysisExitReason = "MediaPipe応答あり";
+
+                updatePoseDiagnostic(activeVideo);
 
                 resolve();
 
@@ -756,6 +765,12 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
 
                 completed = true;
                 clearTimeout(timer);
+
+                window.poseAnalysisStage = "MediaPipe送信エラー";
+                window.poseAnalysisExitReason =
+                    String(error.message || error);
+
+                updatePoseDiagnostic(activeVideo);
 
                 reject(error);
 
@@ -768,13 +783,16 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
             completed = true;
             clearTimeout(timer);
 
+            window.poseAnalysisStage = "MediaPipe送信時に例外発生";
+            window.poseAnalysisExitReason =
+                String(error.message || error);
+
+            updatePoseDiagnostic(activeVideo);
+
             reject(error);
-
         }
-
     });
 }
-
 
 
 async function startPose(video, canvas, ctx) {
@@ -1035,6 +1053,30 @@ updatePoseDiagnostic(video);
 
 function finishPoseLoop(token, video) {
 
+    if (token !== analysisToken) {
+        window.poseAnalysisExitReason =
+            `動画準備後に中止：token=${token}, analysisToken=${analysisToken}`;
+        updatePoseDiagnostic(video);
+        return;
+    }
+
+    if (!analysisRunning) return;
+
+    window.poseAnalysisStage = "採点用解析完了";
+    analysisRunning = false;
+
+    updatePoseDiagnostic(video);
+
+    if (resolveAnalysis) {
+        resolveAnalysis();
+        resolveAnalysis = null;
+    }
+
+    console.log("Pose解析ループ終了", {
+        processedFrameCount,
+        detectedFrameCount: poseFrames.length
+    });
+}
     if (myToken !== analysisToken) {
     window.poseAnalysisExitReason =
         `動画準備後に中止：myToken=${myToken}, analysisToken=${analysisToken}`;
@@ -1057,7 +1099,6 @@ window.poseAnalysisStage = "採点用解析完了";
         processedFrameCount,
         detectedFrameCount: poseFrames.length
     });
-}
 
 // ============================================================
 // 骨格結果保存
