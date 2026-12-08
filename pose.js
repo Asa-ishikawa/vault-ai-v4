@@ -1057,6 +1057,10 @@ updatePoseDiagnostic(video);
 // 解析ループ終了
 // ============================================================
 
+// ============================================================
+// 解析ループ終了
+// ============================================================
+
 function finishPoseLoop(token, video) {
 
     if (token !== analysisToken) {
@@ -1083,28 +1087,6 @@ function finishPoseLoop(token, video) {
         detectedFrameCount: poseFrames.length
     });
 }
-    if (myToken !== analysisToken) {
-    window.poseAnalysisExitReason =
-        `動画準備後に中止：myToken=${myToken}, analysisToken=${analysisToken}`;
-    updatePoseDiagnostic(video);
-    return;
-}
-
-    if (!analysisRunning) return;
-window.poseAnalysisStage = "採点用解析完了";
-    analysisRunning = false;
-
-    updatePoseDiagnostic(video);
-
-    if (resolveAnalysis) {
-        resolveAnalysis();
-        resolveAnalysis = null;
-    }
-
-    console.log("Pose解析ループ終了", {
-        processedFrameCount,
-        detectedFrameCount: poseFrames.length
-    });
 
 // ============================================================
 // 骨格結果保存
