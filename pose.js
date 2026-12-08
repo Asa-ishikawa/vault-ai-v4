@@ -784,9 +784,16 @@ activeCtx = activeFrameCtx;
 // Ver9.0：採点用と表示用のPoseを分離
 // ============================================================
 
+
 // 採点用Pose
+window.poseAnalysisStage = "採点用Pose初期化開始";
+updatePoseDiagnostic(video);
+
 initializePose();
+
 window.poseAnalysisStage = "採点用Pose初期化完了";
+updatePoseDiagnostic(video);
+
 
 // リアルタイム表示用Pose
 initializeDisplayPose(myToken);
