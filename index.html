@@ -248,7 +248,11 @@
 </div>
 
 <!-- 既存プログラム -->
-<script src="pose.js?v=9.3"></script>
+<script
+    src="pose.js?v=9.4"
+    onload="window.poseScriptLoadStatus='読み込み成功';"
+    onerror="window.poseScriptLoadStatus='読み込み失敗';"
+></script>
 <script>
 (function () {
     const box = document.createElement("div");
@@ -263,6 +267,7 @@
         "getPoseFrames：" + typeof window.getPoseFrames + "<br>" +
         "Poseライブラリ：" + typeof window.Pose + "<br>" +
         "pose.js読込確認：" + typeof window.poseAnalysisStage + "<br>" +
+        "pose.jsファイル：" + (window.poseScriptLoadStatus || "未確認") + "<br>" +
         "読込時刻：" + new Date().toLocaleTimeString();
 
     document.body.appendChild(box);
