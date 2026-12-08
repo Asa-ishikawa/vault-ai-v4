@@ -963,7 +963,7 @@ updatePoseDiagnostic(video);
 await sendPoseWithTimeout(
     pose,
     activeFrameCanvas,
-    10000
+    20000
 );
 
 // MediaPipe送信完了
