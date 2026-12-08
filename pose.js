@@ -16,6 +16,7 @@
 // ============================================================
 
 let pose = null;
+let poseInitializationPromise = null;
 // ============================================================
 // Ver9.0：リアルタイム骨格表示専用Pose
 // ============================================================
@@ -201,6 +202,9 @@ function showSelectedHandFrameTime(selectedFrame) {
 
     const frameNumber = Number(selectedFrame);
 
+    // 以下、既存の処理を続ける
+}
+
     if (!Number.isFinite(frameNumber)) return;
 
     const targetFrame = poseFrames.find(
@@ -218,22 +222,99 @@ function showSelectedHandFrameTime(selectedFrame) {
             <strong>選択着手フレーム：${frameNumber}</strong><br>
             該当データを取得できませんでした。
         `;
-        return;
+ 
+// ============================================================
+// 採点用Poseの準備
+// Ver9.2：初期設定の完了を待ってから解析を開始
+// ============================================================
+
+async function initializePose() {
+
+    // 初期化中なら、同じ処理の完了を待つ
+    if (poseInitializationPromise) {
+        return poseInitializationPromise;
     }
 
-    const hand = targetFrame.handPosition;
+    // 初期化済みなら再利用
+    if (pose) return;
 
-    targetElement.innerHTML = `
-        <strong>選択着手フレーム：${frameNumber}</strong><br>
-        動画時間：
-        <strong>${Number(targetFrame.time).toFixed(3)} 秒</strong><br>
-        手首中央座標：
-        ${
-            hand
-                ? `x=${hand.x.toFixed(3)}, y=${hand.y.toFixed(3)}`
-                : "取得できません"
+    poseInitializationPromise = (async () => {
+
+        const instance = new Pose({
+            locateFile: file =>
+                `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+        });
+
+        // 初期化途中でも結果受信先を設定
+        instance.onResults(results => {
+
+            window.poseAnalysisStage = "採点用onResults受信";
+            window.poseAnalysisExitReason = "骨格検出結果を受信";
+
+            updatePoseDiagnostic(activeVideo);
+
+            if (!analysisRunning) return;
+            if (activeToken !== analysisToken) return;
+
+            if (!activeVideo || !activeCanvas || !activeCtx) {
+                return;
+            }
+
+            onResults(
+                results,
+                activeVideo,
+                activeCanvas,
+                activeCtx
+            );
+        });
+
+        // インスタンスを保持
+        pose = instance;
+
+        window.poseAnalysisStage = "採点用Pose設定中";
+        updatePoseDiagnostic(activeVideo);
+
+        // ★重要：設定完了まで待つ
+        await instance.setOptions({
+            modelComplexity: 1,
+            smoothLandmarks: true,
+            enableSegmentation: false,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        window.poseAnalysisStage = "採点用Pose初期化完了";
+        updatePoseDiagnostic(activeVideo);
+
+        console.log("採点用Pose 初期化完了");
+
+    })();
+
+    try {
+
+        await poseInitializationPromise;
+
+    } catch (error) {
+
+        console.error("採点用Pose初期化エラー:", error);
+
+        if (pose) {
+            try {
+                pose.close();
+            } catch (closeError) {
+                console.warn("Pose解放エラー:", closeError);
+            }
         }
-    `;
+
+        pose = null;
+
+        throw error;
+
+    } finally {
+
+        poseInitializationPromise = null;
+
+    }
 }
 
 // ============================================================
@@ -262,7 +343,6 @@ function waitForPoseComplete() {
 // 採点用Poseの準備
 // ============================================================
 
-function initializePose() {
     if (pose) return;
 
     pose = new Pose({
