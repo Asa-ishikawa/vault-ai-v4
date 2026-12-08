@@ -97,6 +97,7 @@ function getPoseDiagnosticElement() {
 // ============================================================
 
 function updatePoseDiagnostic(video) {
+    const stage = window.poseAnalysisStage || "解析開始前";
     const diagnostic = getPoseDiagnosticElement();
 
     if (!video) return;
@@ -114,7 +115,10 @@ const failedFrameList = failedPoseFrames.length
     : "現在、未検出フレームはありません。";
 
     diagnostic.innerHTML = `
-        <strong>骨格検出診断 Ver8.0</strong><br>
+        <strong>骨格検出診断 Ver9.1</strong><br>
+
+解析段階：
+<strong>${stage}</strong><br>
 
         処理フレーム数：
         <strong>${processedFrameCount}</strong><br>
@@ -782,6 +786,7 @@ activeCtx = activeFrameCtx;
 
 // 採点用Pose
 initializePose();
+window.poseAnalysisStage = "採点用Pose初期化完了";
 
 // リアルタイム表示用Pose
 initializeDisplayPose(myToken);
@@ -814,6 +819,8 @@ startDisplayLoop(
         try {
 
             processingVideo = await createAnalysisVideo(video);
+            window.poseAnalysisStage = "解析専用動画の準備完了";
+updatePoseDiagnostic(video);
 
             if (myToken !== analysisToken) return;
 
@@ -859,6 +866,10 @@ startDisplayLoop(
                     processingVideo,
                     targetTime
                 );
+                window.poseAnalysisStage =
+    `フレーム ${frameIndex} の画像取得完了`;
+
+updatePoseDiagnostic(video);
 
                 if (myToken !== analysisToken) return;
 
@@ -892,6 +903,10 @@ await sendPoseWithTimeout(
     activeFrameCanvas,
     10000
 );
+window.poseAnalysisStage =
+    `フレーム ${frameIndex} のMediaPipe解析完了`;
+
+updatePoseDiagnostic(video);
 
 
                 if (myToken !== analysisToken) return;
@@ -955,7 +970,7 @@ function finishPoseLoop(token, video) {
     if (token !== analysisToken) return;
 
     if (!analysisRunning) return;
-
+window.poseAnalysisStage = "採点用解析完了";
     analysisRunning = false;
 
     updatePoseDiagnostic(video);
