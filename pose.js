@@ -904,24 +904,14 @@ updatePoseDiagnostic(video);
                 }
 
  
-window.poseAnalysisStage = `フレーム ${frameIndex}：MediaPipe送信開始`;
-updatePoseDiagnostic(video);                
-// Ver9.1：タイムアウト付きで採点用画像を解析
-await sendPoseWithTimeout(
-    pose,
-    activeFrameCanvas,
-    10000
-);
-window.poseAnalysisStage =
-    `フレーム ${frameIndex} のMediaPipe解析完了`;
 
-updatePoseDiagnostic(video);
-
-// MediaPipe送信開始
+ // MediaPipe送信開始
 window.poseAnalysisStage =
     `フレーム ${frameIndex}：MediaPipe送信開始`;
+
 updatePoseDiagnostic(video);
 
+// MediaPipeへ1回だけ画像を送信
 await sendPoseWithTimeout(
     pose,
     activeFrameCanvas,
@@ -931,7 +921,9 @@ await sendPoseWithTimeout(
 // MediaPipe送信完了
 window.poseAnalysisStage =
     `フレーム ${frameIndex}：MediaPipe送信完了`;
+
 updatePoseDiagnostic(video);
+
 
                 if (myToken !== analysisToken) return;
 
