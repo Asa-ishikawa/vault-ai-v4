@@ -903,7 +903,9 @@ updatePoseDiagnostic(video);
                         window.detectVaultBox(activeFrameCanvas);
                 }
 
-               
+ 
+window.poseAnalysisStage = `フレーム ${frameIndex}：MediaPipe送信開始`;
+updatePoseDiagnostic(video);                
 // Ver9.1：タイムアウト付きで採点用画像を解析
 await sendPoseWithTimeout(
     pose,
@@ -915,6 +917,21 @@ window.poseAnalysisStage =
 
 updatePoseDiagnostic(video);
 
+// MediaPipe送信開始
+window.poseAnalysisStage =
+    `フレーム ${frameIndex}：MediaPipe送信開始`;
+updatePoseDiagnostic(video);
+
+await sendPoseWithTimeout(
+    pose,
+    activeFrameCanvas,
+    10000
+);
+
+// MediaPipe送信完了
+window.poseAnalysisStage =
+    `フレーム ${frameIndex}：MediaPipe送信完了`;
+updatePoseDiagnostic(video);
 
                 if (myToken !== analysisToken) return;
 
