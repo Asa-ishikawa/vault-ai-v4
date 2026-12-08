@@ -1,7 +1,7 @@
 
 // ============================================================
 // 跳び箱AI採点システム
-// pose.js Ver8.0
+// pose.js Ver8.1
 // Frame 3～8画像確認機能付き・完全置き換え版
 //
 // Ver7.3 修正点
@@ -20,6 +20,8 @@ let poseFrames = [];
 
 let frameCount = 0;
 let processedFrameCount = 0;
+// Ver8.1：骨格を取得できなかったフレームの記録
+let failedPoseFrames = [];
 
 let analysisToken = 0;
 let activeToken = 0;
@@ -94,6 +96,15 @@ function updatePoseDiagnostic(video) {
 
     const currentTime = Number(video.currentTime);
     const duration = Number(video.duration);
+    // Ver8.1：骨格を取得できなかった時刻の一覧
+const failedFrameList = failedPoseFrames.length
+    ? failedPoseFrames.map(item => `
+        <div style="padding:4px 0;border-bottom:1px solid #ddd;">
+            処理Frame ${item.frame}：
+            <strong>${item.time.toFixed(3)} 秒</strong>
+        </div>
+    `).join("")
+    : "現在、未検出フレームはありません。";
 
     diagnostic.innerHTML = `
         <strong>骨格検出診断 Ver8.0</strong><br>
@@ -124,6 +135,24 @@ function updatePoseDiagnostic(video) {
 
         <hr>
 
+        <hr>
+
+<strong>Ver8.1：骨格未取得フレーム一覧</strong><br>
+
+未取得数：
+<strong>${failedPoseFrames.length}</strong> フレーム
+
+<div style="
+    margin-top:8px;
+    padding:8px;
+    background:#fff;
+    border:1px solid #bbb;
+    border-radius:6px;
+    max-height:220px;
+    overflow-y:auto;
+">
+    ${failedFrameList}
+</div>
         <strong>Frame 3～8 画像確認</strong><br>
         <div style="font-size:13px;color:#555;">
             診断表と同じフレーム番号です。画像は解析時に固定した映像です。
@@ -763,11 +792,21 @@ function onResults(results, video, canvas, ctx) {
         }
     }
 
-    // 人物の骨格検出
-    if (!results.poseLandmarks) {
-        updatePoseDiagnostic(video);
-        return;
-    }
+  // ========================================
+// Ver8.1：人物の骨格を取得できなかった場合
+// ========================================
+
+if (!results.poseLandmarks) {
+
+    failedPoseFrames.push({
+        frame: processedFrameCount - 1,
+        time: Number(activeFrameTime)
+    });
+
+    updatePoseDiagnostic(video);
+
+    return;
+}
 
     // 骨格の線を描画
     drawConnectors(
@@ -1053,6 +1092,8 @@ activeVideo = null;
 
     frameCount = 0;
     processedFrameCount = 0;
+    // Ver8.1：未取得フレームの記録をリセット
+failedPoseFrames = [];
 
     console.log("Poseデータをリセットしました", {
         analysisToken
@@ -1070,7 +1111,7 @@ window.getPoseFrameInfo = getPoseFrameInfo;
 window.showSelectedHandFrameTime = showSelectedHandFrameTime;
 window.waitForPoseComplete = waitForPoseComplete;
 
-console.log("pose.js Ver8.0 読み込み成功");
+console.log("pose.js Ver8.1 読み込み成功");
 
 
 
