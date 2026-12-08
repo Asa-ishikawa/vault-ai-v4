@@ -1,7 +1,7 @@
 
 // ============================================================
 // 跳び箱AI採点システム
-// pose.js Ver7.5
+// pose.js Ver8.0
 // Frame 3～8画像確認機能付き・完全置き換え版
 //
 // Ver7.3 修正点
@@ -33,6 +33,8 @@ let analysisRunning = false;
 let activeVideo = null;
 let activeCanvas = null;
 let activeCtx = null;
+// 安定したフレーム取得のための解析専用動画
+let activeProcessingVideo = null;
 
 // Ver7.3：解析画像を固定するCanvas
 let activeFrameCanvas = null;
@@ -94,7 +96,7 @@ function updatePoseDiagnostic(video) {
     const duration = Number(video.duration);
 
     diagnostic.innerHTML = `
-        <strong>骨格検出診断 Ver7.3</strong><br>
+        <strong>骨格検出診断 Ver8.0</strong><br>
 
         処理フレーム数：
         <strong>${processedFrameCount}</strong><br>
@@ -334,7 +336,177 @@ function captureAnalysisFrame(video) {
 }
 
 // ============================================================
-// 解析開始
+// Ver10.0対応：解析専用動画の準備
+// 元動画とは別の動画要素を使い、元動画の再生に干渉しない
+// ============================================================
+
+async function createAnalysisVideo(originalVideo) {
+
+    const source =
+        originalVideo.currentSrc ||
+        originalVideo.src;
+
+    if (!source) {
+        throw new Error("解析用動画の読み込み元を取得できません。");
+    }
+
+    const analysisVideo = document.createElement("video");
+
+    analysisVideo.preload = "auto";
+    analysisVideo.muted = true;
+    analysisVideo.playsInline = true;
+
+    if (originalVideo.crossOrigin) {
+        analysisVideo.crossOrigin = originalVideo.crossOrigin;
+    }
+
+    analysisVideo.src = source;
+    analysisVideo.load();
+
+    await new Promise((resolve, reject) => {
+
+        if (analysisVideo.readyState >= 1) {
+            resolve();
+            return;
+        }
+
+        const onLoaded = () => {
+            cleanup();
+            resolve();
+        };
+
+        const onError = () => {
+            cleanup();
+            reject(new Error("解析専用動画を読み込めませんでした。"));
+        };
+
+        const cleanup = () => {
+            analysisVideo.removeEventListener(
+                "loadedmetadata",
+                onLoaded
+            );
+
+            analysisVideo.removeEventListener(
+                "error",
+                onError
+            );
+        };
+
+        analysisVideo.addEventListener(
+            "loadedmetadata",
+            onLoaded,
+            { once: true }
+        );
+
+        analysisVideo.addEventListener(
+            "error",
+            onError,
+            { once: true }
+        );
+    });
+
+    if (
+        analysisVideo.videoWidth !== originalVideo.videoWidth ||
+        analysisVideo.videoHeight !== originalVideo.videoHeight
+    ) {
+        throw new Error("元動画と解析用動画の画像サイズが一致しません。");
+    }
+
+    return analysisVideo;
+}
+
+
+// ============================================================
+// 指定した動画時間へ移動し、画像の読み込みを待つ
+// ============================================================
+
+async function seekAnalysisVideo(video, targetTime) {
+
+    const target = Math.max(
+        0,
+        Math.min(targetTime, video.duration - 0.001)
+    );
+
+    if (Math.abs(video.currentTime - target) < 0.001) {
+
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                requestAnimationFrame(resolve);
+            });
+        });
+
+        return;
+    }
+
+    await new Promise((resolve, reject) => {
+
+        const onSeeked = () => {
+            cleanup();
+            resolve();
+        };
+
+        const onError = () => {
+            cleanup();
+            reject(new Error("解析用動画の移動に失敗しました。"));
+        };
+
+        const cleanup = () => {
+            video.removeEventListener("seeked", onSeeked);
+            video.removeEventListener("error", onError);
+        };
+
+        video.addEventListener(
+            "seeked",
+            onSeeked,
+            { once: true }
+        );
+
+        video.addEventListener(
+            "error",
+            onError,
+            { once: true }
+        );
+
+        try {
+            video.currentTime = target;
+        } catch (error) {
+            cleanup();
+            reject(error);
+        }
+    });
+
+    await new Promise(resolve => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(resolve);
+        });
+    });
+}
+
+
+// ============================================================
+// 解析専用動画の解放
+// ============================================================
+
+function releaseAnalysisVideo(video) {
+
+    if (!video) return;
+
+    try {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+    } catch (error) {
+        console.warn("解析用動画の解放時にエラー:", error);
+    }
+
+    if (activeProcessingVideo === video) {
+        activeProcessingVideo = null;
+    }
+}
+
+// ============================================================
+// Ver10.0：一定時間間隔による安定フレーム解析
+// 0.1秒ごとに動画を移動させ、1枚ずつMediaPipeに送信する
 // ============================================================
 
 async function startPose(video, canvas, ctx) {
@@ -344,33 +516,31 @@ async function startPose(video, canvas, ctx) {
 
     const myToken = analysisToken;
 
-    // 今回の解析対象を登録
     activeToken = myToken;
+
     activeVideo = video;
     activeCanvas = canvas;
     activeCtx = ctx;
 
-    // Canvas確認
     if (!video || !canvas || !ctx) {
         throw new Error(
             "動画またはCanvasの情報を取得できません。"
         );
     }
 
-    // 動画サイズ確認
     if (!video.videoWidth || !video.videoHeight) {
         throw new Error(
             "動画の読み込みが完了していません。"
         );
     }
 
-    // Ver7.3：解析用Canvasを作成
+    // 元動画の画像サイズで解析用Canvasを作成
     const frameCanvasInfo = createFrameCanvas(video);
 
     activeFrameCanvas = frameCanvasInfo.canvas;
     activeFrameCtx = frameCanvasInfo.ctx;
 
-    // Poseの準備
+    // MediaPipeの準備
     initializePose();
 
     getPoseDiagnosticElement();
@@ -382,93 +552,134 @@ async function startPose(video, canvas, ctx) {
         resolveAnalysis = resolve;
     });
 
-    let sending = false;
+    // --------------------------------------------
+    // 解析専用動画を使ったフレーム取得
+    // --------------------------------------------
 
-    async function analyze() {
+    const runAnalysis = async () => {
 
-        // 古い解析ループなら終了
-        if (myToken !== analysisToken) return;
-
-        if (!analysisRunning) return;
-
-        // 動画終了
-        if (video.ended) {
-            finishPoseLoop(myToken, video);
-            return;
-        }
-
-        // 一時停止中
-        if (video.paused) {
-            updatePoseDiagnostic(video);
-            requestAnimationFrame(analyze);
-            return;
-        }
-
-        // Pose処理の重複を防止
-        if (sending) {
-            requestAnimationFrame(analyze);
-            return;
-        }
-
-        sending = true;
+        let processingVideo = null;
 
         try {
 
-            // ------------------------------------
-            // STEP 1
-            // 解析する瞬間の映像を固定する
-            // ------------------------------------
+            processingVideo = await createAnalysisVideo(video);
 
-            const captured = captureAnalysisFrame(video);
+            if (myToken !== analysisToken) return;
 
-            activeFrameTime = captured.time;
+            activeProcessingVideo = processingVideo;
 
-            // ------------------------------------
-            // STEP 2
-            // 固定した同一画像から跳び箱を検出
-            // ------------------------------------
+            const duration = Number(processingVideo.duration);
 
-            activeVaultBoxResult = null;
-
-            if (
-                typeof window.detectVaultBox === "function"
-            ) {
-                activeVaultBoxResult =
-                    window.detectVaultBox(captured.canvas);
+            if (!Number.isFinite(duration) || duration <= 0) {
+                throw new Error("動画の長さを取得できません。");
             }
 
-            // ------------------------------------
-            // STEP 3
-            // 同じ固定画像をMediaPipeに渡す
-            // ------------------------------------
+            // 0.1秒間隔で取得
+            const interval = 0.1;
 
-            await pose.send({
-                image: captured.canvas
+            // 動画の最後を超えないフレーム数
+            const totalFrames = Math.ceil(duration / interval);
+
+            console.log("固定間隔解析開始", {
+                duration,
+                interval,
+                totalFrames
+            });
+
+            for (
+                let frameIndex = 0;
+                frameIndex < totalFrames;
+                frameIndex++
+            ) {
+
+                // 古い解析なら中止
+                if (myToken !== analysisToken) return;
+
+                if (!analysisRunning) return;
+
+                // 解析対象時刻
+                const targetTime = Math.min(
+                    frameIndex * interval,
+                    duration - 0.001
+                );
+
+                // 指定時刻の画像を読み込む
+                await seekAnalysisVideo(
+                    processingVideo,
+                    targetTime
+                );
+
+                if (myToken !== analysisToken) return;
+
+                if (!analysisRunning) return;
+
+                // 指定時刻の画像をCanvasに固定
+                activeFrameCtx.drawImage(
+                    processingVideo,
+                    0,
+                    0,
+                    activeFrameCanvas.width,
+                    activeFrameCanvas.height
+                );
+
+                activeFrameTime = targetTime;
+
+                // 跳び箱を同一画像から検出
+                activeVaultBoxResult = null;
+
+                if (
+                    typeof window.detectVaultBox === "function"
+                ) {
+                    activeVaultBoxResult =
+                        window.detectVaultBox(activeFrameCanvas);
+                }
+
+                // MediaPipeに固定画像を送信
+                await pose.send({
+                    image: activeFrameCanvas
+                });
+
+                if (myToken !== analysisToken) return;
+
+                // 解析状況を更新
+                updatePoseDiagnostic(video);
+            }
+
+            console.log("固定間隔解析完了", {
+                processedFrameCount,
+                detectedFrameCount: poseFrames.length,
+                duration
             });
 
         } catch (error) {
-            console.error("Pose解析エラー:", error);
+
+            console.error("固定間隔Pose解析エラー:", error);
+
+            const diagnostic = getPoseDiagnosticElement();
+
+            diagnostic.innerHTML += `
+                <hr>
+                <strong style="color:#c00;">
+                    解析エラー：
+                    ${String(error.message || error)}
+                </strong>
+            `;
 
         } finally {
-            sending = false;
+
+            if (processingVideo) {
+                releaseAnalysisVideo(processingVideo);
+            }
+
+            // 今回の解析がまだ有効な場合だけ終了処理
+            if (myToken === analysisToken) {
+                finishPoseLoop(myToken, video);
+            }
         }
+    };
 
-        // 解析中に別の解析へ切り替わった場合
-        if (myToken !== analysisToken) return;
-
-        if (!analysisRunning) return;
-
-        updatePoseDiagnostic(video);
-
-        if (video.ended) {
-            finishPoseLoop(myToken, video);
-            return;
-        }
-
-        requestAnimationFrame(analyze);
-    }
-
-    requestAnimationFrame(analyze);
+    // 解析を開始
+    runAnalysis();
 }
 
 // ============================================================
@@ -812,8 +1023,13 @@ function clearPoseFrames() {
 
     analysisRunning = false;
 
-    // 現在の解析対象を解除
-    activeVideo = null;
+// 解析専用動画を解放
+if (activeProcessingVideo) {
+    releaseAnalysisVideo(activeProcessingVideo);
+}
+
+// 現在の解析対象を解除
+activeVideo = null;
     activeCanvas = null;
     activeCtx = null;
 
@@ -854,7 +1070,7 @@ window.getPoseFrameInfo = getPoseFrameInfo;
 window.showSelectedHandFrameTime = showSelectedHandFrameTime;
 window.waitForPoseComplete = waitForPoseComplete;
 
-console.log("pose.js Ver7.5 読み込み成功");
+console.log("pose.js Ver8.0 読み込み成功");
 
 
 
