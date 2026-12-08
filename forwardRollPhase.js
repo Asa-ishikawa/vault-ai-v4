@@ -1434,10 +1434,7 @@
         };
     }
 
-    // -----------------------------------------------------
-    // 回転開始・終了候補
-    // -----------------------------------------------------
-
+    
     function detectRotation(features, handIndex, landingIndex) {
         if (handIndex < 0) {
             return {
@@ -1481,23 +1478,35 @@
             };
         }
 
-        let endIndex = -1;
+        // 角度差を-180～180度の範囲に補正
+        function angleDifference(a, b) {
+            let diff = a - b;
+
+            while (diff > 180) diff -= 360;
+            while (diff < -180) diff += 360;
+
+            return Math.abs(diff);
+        }
+
+        // 着手時からの最大角度変化を取得
         let maxChange = 0;
+        let maxChangeIndex = -1;
 
         for (let i = handIndex + 1; i <= endLimit; i++) {
             if (!Number.isFinite(angles[i])) continue;
 
-            let change = Math.abs(angles[i] - baseAngle);
-
-            if (change > 180) change = 360 - change;
+            const change = angleDifference(
+                angles[i],
+                baseAngle
+            );
 
             if (change > maxChange) {
                 maxChange = change;
-                endIndex = i;
+                maxChangeIndex = i;
             }
         }
 
-        if (maxChange < 15 || endIndex < 0) {
+        if (maxChange < 15 || maxChangeIndex < 0) {
             return {
                 start: missingEvent(
                     "体幹の角度変化が小さく、回転開始を判定できません"
@@ -1508,11 +1517,70 @@
             };
         }
 
+        // 回転後半の角度安定を調べる
+        const minimumSearchIndex = Math.max(
+            maxChangeIndex + 1,
+            handIndex +
+                Math.ceil((endLimit - handIndex) * 0.5)
+        );
+
+        const STABLE_ANGLE_CHANGE = 3.0;
+        const STABLE_INTERVALS = 4;
+
+        let endIndex = -1;
+
+        for (
+            let i = minimumSearchIndex;
+            i <= endLimit - STABLE_INTERVALS;
+            i++
+        ) {
+            let stableCount = 0;
+
+            for (
+                let j = i;
+                j < i + STABLE_INTERVALS;
+                j++
+            ) {
+                if (
+                    !Number.isFinite(angles[j]) ||
+                    !Number.isFinite(angles[j + 1])
+                ) {
+                    break;
+                }
+
+                const difference = angleDifference(
+                    angles[j + 1],
+                    angles[j]
+                );
+
+                if (difference <= STABLE_ANGLE_CHANGE) {
+                    stableCount++;
+                } else {
+                    break;
+                }
+            }
+
+            if (stableCount === STABLE_INTERVALS) {
+                endIndex = i;
+                break;
+            }
+        }
+
         const confidence = clamp(
             maxChange / 120,
             0.25,
             0.65
         );
+
+        // 安定区間が見つからない場合は、
+        // 最大角度変化の位置を暫定候補として残す
+        if (endIndex < 0) {
+            endIndex = maxChangeIndex;
+        }
+
+        const endReason = endIndex === maxChangeIndex
+            ? "体幹角度の安定区間を確認できず、最大角度変化位置を暫定候補として検出"
+            : "回転後半に体幹角度の変化が連続して小さくなった位置を回転終了候補として検出";
 
         return {
             start: makeEvent(
@@ -1525,10 +1593,11 @@
                 features.map(f => f.frame),
                 endIndex,
                 confidence,
-                "体幹角度の変化が最大となった位置を回転区間の候補として検出"
+                endReason
             )
         };
     }
+
 
     // -----------------------------------------------------
     // 腰・脚の通過候補
