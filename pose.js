@@ -98,6 +98,7 @@ function getPoseDiagnosticElement() {
 
 function updatePoseDiagnostic(video) {
     const stage = window.poseAnalysisStage || "解析開始前";
+    const exitReason = window.poseAnalysisExitReason || "まだ記録なし";
     const diagnostic = getPoseDiagnosticElement();
 
     if (!video) return;
@@ -119,6 +120,8 @@ const failedFrameList = failedPoseFrames.length
 
 解析段階：
 <strong>${stage}</strong><br>
+終了理由：
+<strong>${exitReason}</strong><br>
 
         処理フレーム数：
         <strong>${processedFrameCount}</strong><br>
@@ -751,7 +754,7 @@ async function startPose(video, canvas, ctx) {
     clearPoseFrames();
 
     const myToken = analysisToken;
-
+window.poseAnalysisExitReason = "解析開始";
     activeToken = myToken;
 
     activeVideo = video;
@@ -858,10 +861,18 @@ updatePoseDiagnostic(video);
             ) {
 
                 // 古い解析なら中止
-                if (myToken !== analysisToken) return;
+              if (myToken !== analysisToken) {
+    window.poseAnalysisExitReason =
+        `フレーム処理中に中止：myToken=${myToken}, analysisToken=${analysisToken}`;
+    updatePoseDiagnostic(video);
+    return;
+}
 
-                if (!analysisRunning) return;
-
+if (!analysisRunning) {
+    window.poseAnalysisExitReason = "analysisRunningがfalseになったため中止";
+    updatePoseDiagnostic(video);
+    return;
+}
                 // 解析対象時刻
                 const targetTime = Math.min(
                     frameIndex * interval,
@@ -878,10 +889,18 @@ updatePoseDiagnostic(video);
 
 updatePoseDiagnostic(video);
 
-                if (myToken !== analysisToken) return;
+              if (myToken !== analysisToken) {
+    window.poseAnalysisExitReason =
+        `フレーム処理中に中止：myToken=${myToken}, analysisToken=${analysisToken}`;
+    updatePoseDiagnostic(video);
+    return;
+}
 
-                if (!analysisRunning) return;
-
+if (!analysisRunning) {
+    window.poseAnalysisExitReason = "analysisRunningがfalseになったため中止";
+    updatePoseDiagnostic(video);
+    return;
+}
                 // 指定時刻の画像をCanvasに固定
                 activeFrameCtx.drawImage(
                     processingVideo,
@@ -931,6 +950,8 @@ updatePoseDiagnostic(video);
                 updatePoseDiagnostic(video);
             }
 
+            window.poseAnalysisExitReason = "全フレーム処理完了";
+updatePoseDiagnostic(video);
             console.log("固定間隔解析完了", {
                 processedFrameCount,
                 detectedFrameCount: poseFrames.length,
@@ -938,6 +959,8 @@ updatePoseDiagnostic(video);
             });
 
        } catch (error) {
+        window.poseAnalysisExitReason =
+    `解析エラー：${String(error.message || error)}`;
 
     console.error("固定間隔Pose解析エラー:", error);
 
@@ -983,7 +1006,12 @@ updatePoseDiagnostic(video);
 
 function finishPoseLoop(token, video) {
 
-    if (token !== analysisToken) return;
+    if (myToken !== analysisToken) {
+    window.poseAnalysisExitReason =
+        `動画準備後に中止：myToken=${myToken}, analysisToken=${analysisToken}`;
+    updatePoseDiagnostic(video);
+    return;
+}
 
     if (!analysisRunning) return;
 window.poseAnalysisStage = "採点用解析完了";
