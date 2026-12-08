@@ -247,9 +247,21 @@
 
 </div>
 
+<script>
+window.poseLoadErrors = [];
+
+window.addEventListener("error", function(event) {
+    window.poseLoadErrors.push(
+        (event.filename || "ファイル不明") +
+        " ： " +
+        (event.message || "JavaScriptエラー") +
+        (event.lineno ? "（行 " + event.lineno + "）" : "")
+    );
+});
+</script>
+
 <!-- 既存プログラム -->
-<script
-    src="pose.js?v=9.4"
+<script　src="pose.js?v=9.4"
     onload="window.poseScriptLoadStatus='読み込み成功';"
     onerror="window.poseScriptLoadStatus='読み込み失敗';"
 ></script>
@@ -268,6 +280,10 @@
         "Poseライブラリ：" + typeof window.Pose + "<br>" +
         "pose.js読込確認：" + typeof window.poseAnalysisStage + "<br>" +
         "pose.jsファイル：" + (window.poseScriptLoadStatus || "未確認") + "<br>" +
+        "実行エラー：" +
+(window.poseLoadErrors.length
+    ? window.poseLoadErrors.join("<br>")
+    : "検出なし") + "<br>" +
         "読込時刻：" + new Date().toLocaleTimeString();
 
     document.body.appendChild(box);
