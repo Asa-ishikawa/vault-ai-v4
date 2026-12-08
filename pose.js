@@ -693,6 +693,54 @@ function releaseAnalysisVideo(video) {
 // 0.1秒ごとに動画を移動させ、1枚ずつMediaPipeに送信する
 // ============================================================
 
+
+// ============================================================
+// Ver9.1：MediaPipe処理のタイムアウト対策
+// 応答しない場合に解析全体が停止することを防ぐ
+// ============================================================
+
+function sendPoseWithTimeout(poseInstance, image, timeoutMs = 10000) {
+
+    return new Promise((resolve, reject) => {
+
+        let completed = false;
+
+        const timer = setTimeout(() => {
+
+            if (completed) return;
+
+            completed = true;
+
+            reject(new Error(
+                `MediaPipeの処理が${timeoutMs / 1000}秒以内に完了しませんでした。`
+            ));
+
+        }, timeoutMs);
+
+        poseInstance.send({ image })
+            .then(() => {
+
+                if (completed) return;
+
+                completed = true;
+                clearTimeout(timer);
+                resolve();
+
+            })
+            .catch(error => {
+
+                if (completed) return;
+
+                completed = true;
+                clearTimeout(timer);
+                reject(error);
+
+            });
+
+    });
+}
+
+
 async function startPose(video, canvas, ctx) {
 
     // 前回のデータを初期化
@@ -837,10 +885,14 @@ startDisplayLoop(
                         window.detectVaultBox(activeFrameCanvas);
                 }
 
-                // MediaPipeに固定画像を送信
-                await pose.send({
-                    image: activeFrameCanvas
-                });
+               
+// Ver9.1：タイムアウト付きで採点用画像を解析
+await sendPoseWithTimeout(
+    pose,
+    activeFrameCanvas,
+    10000
+);
+
 
                 if (myToken !== analysisToken) return;
 
@@ -854,19 +906,28 @@ startDisplayLoop(
                 duration
             });
 
-        } catch (error) {
+       } catch (error) {
 
-            console.error("固定間隔Pose解析エラー:", error);
+    console.error("固定間隔Pose解析エラー:", error);
 
-            const diagnostic = getPoseDiagnosticElement();
+    const diagnostic = getPoseDiagnosticElement();
 
-            diagnostic.innerHTML += `
-                <hr>
-                <strong style="color:#c00;">
-                    解析エラー：
-                    ${String(error.message || error)}
-                </strong>
-            `;
+    diagnostic.innerHTML += `
+        <hr>
+        <strong style="color:#c00;">
+            採点用解析エラー
+        </strong>
+        <div>${String(error.message || error)}</div>
+        <div>
+            処理済み：${processedFrameCount} フレーム
+        </div>
+        <div>
+            骨格取得：${poseFrames.length} フレーム
+        </div>
+        <div>
+            未取得：${failedPoseFrames.length} フレーム
+        </div>
+    `;
 
         } finally {
 
