@@ -708,14 +708,32 @@ function releaseAnalysisVideo(video) {
 // 応答しない場合に解析全体が停止することを防ぐ
 // ============================================================
 
+
 function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
 
     return new Promise((resolve, reject) => {
 
         let completed = false;
 
-        window.poseAnalysisStage = "MediaPipe送信直前";
-        updatePoseDiagnostic(activeVideo);
+        const showStage = (stage) => {
+            window.poseAnalysisStage = stage;
+
+            if (activeVideo) {
+                updatePoseDiagnostic(activeVideo);
+            }
+        };
+
+        showStage("MediaPipe：送信処理の準備");
+
+        if (!poseInstance) {
+            reject(new Error("採点用Poseが初期化されていません。"));
+            return;
+        }
+
+        if (!image || !image.width || !image.height) {
+            reject(new Error("送信画像のサイズが取得できません。"));
+            return;
+        }
 
         const timer = setTimeout(() => {
 
@@ -723,11 +741,7 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
 
             completed = true;
 
-            window.poseAnalysisStage = "MediaPipe応答タイムアウト";
-            window.poseAnalysisExitReason =
-                `${timeoutMs / 1000}秒以内にMediaPipeの応答なし`;
-
-            updatePoseDiagnostic(activeVideo);
+            showStage("MediaPipe：タイムアウト");
 
             reject(new Error(
                 `MediaPipeの処理が${timeoutMs / 1000}秒以内に完了しませんでした。`
@@ -737,13 +751,13 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
 
         try {
 
+            showStage("MediaPipe：send()呼び出し直前");
+
             const result = poseInstance.send({
                 image: image
             });
 
-            window.poseAnalysisStage =
-                "MediaPipe送信呼び出し成功・応答待ち";
-            updatePoseDiagnostic(activeVideo);
+            showStage("MediaPipe：send()呼び出し成功・応答待ち");
 
             result.then(() => {
 
@@ -752,10 +766,7 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
                 completed = true;
                 clearTimeout(timer);
 
-                window.poseAnalysisStage = "MediaPipe送信完了";
-                window.poseAnalysisExitReason = "MediaPipe応答あり";
-
-                updatePoseDiagnostic(activeVideo);
+                showStage("MediaPipe：send()完了");
 
                 resolve();
 
@@ -766,11 +777,7 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
                 completed = true;
                 clearTimeout(timer);
 
-                window.poseAnalysisStage = "MediaPipe送信エラー";
-                window.poseAnalysisExitReason =
-                    String(error.message || error);
-
-                updatePoseDiagnostic(activeVideo);
+                showStage("MediaPipe：send()エラー");
 
                 reject(error);
 
@@ -783,16 +790,15 @@ function sendPoseWithTimeout(poseInstance, image, timeoutMs = 20000) {
             completed = true;
             clearTimeout(timer);
 
-            window.poseAnalysisStage = "MediaPipe送信時に例外発生";
-            window.poseAnalysisExitReason =
-                String(error.message || error);
-
-            updatePoseDiagnostic(activeVideo);
+            showStage("MediaPipe：send()例外");
 
             reject(error);
+
         }
+
     });
 }
+
 
 
 async function startPose(video, canvas, ctx) {
