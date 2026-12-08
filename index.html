@@ -251,21 +251,19 @@
 <script src="pose.js?v=9.3"></script>
 <script>
 (function () {
-    const result = {
-        startPose: typeof window.startPose,
-        clearPoseFrames: typeof window.clearPoseFrames,
-        getPoseFrames: typeof window.getPoseFrames
-    };
-
     const box = document.createElement("div");
+
     box.style.cssText =
         "padding:12px;margin:10px;background:#fff3cd;border:1px solid #d6a500;border-radius:8px;";
 
     box.innerHTML =
-        "<strong>pose.js読み込み診断</strong><br>" +
-        "startPose：" + result.startPose + "<br>" +
-        "clearPoseFrames：" + result.clearPoseFrames + "<br>" +
-        "getPoseFrames：" + result.getPoseFrames;
+        "<strong>pose.js読み込み診断 Ver2</strong><br>" +
+        "startPose：" + typeof window.startPose + "<br>" +
+        "clearPoseFrames：" + typeof window.clearPoseFrames + "<br>" +
+        "getPoseFrames：" + typeof window.getPoseFrames + "<br>" +
+        "Poseライブラリ：" + typeof window.Pose + "<br>" +
+        "pose.js読込確認：" + typeof window.poseAnalysisStage + "<br>" +
+        "読込時刻：" + new Date().toLocaleTimeString();
 
     document.body.appendChild(box);
 })();
