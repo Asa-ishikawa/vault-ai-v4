@@ -1775,6 +1775,18 @@ function calculateHandScore(
         selectedFrameData
     );
 
+      // --------------------------------------------------------
+    // 着手位置の取得を改良
+    // 選択フレームの前後2フレームも確認する
+    // --------------------------------------------------------
+
+    const handPoints =
+        getHandPointsFromNearbyFrames(
+            frames,
+            selectedFrame,
+            selectedGroup
+        );
+
     let handPlacement = {
         score: 0,
         x: null,
@@ -1786,7 +1798,8 @@ function calculateHandScore(
         typeof evaluateHandPlacement === "function"
     ) {
         handPlacement = evaluateHandPlacement(
-            selectedFrameData
+            selectedFrameData,
+            handPoints
         );
     }
 
@@ -3836,84 +3849,249 @@ function round3(value) {
 // 座標は画像全体を 0～1 とした正規化座標
 // ========================================================
 
-function evaluateHandPlacement(frame) {
 
-    if (!frame) {
+function getHandPointsFromNearbyFrames(
+    frames,
+    selectedFrame,
+    selectedGroup
+) {
+    const result = {
+        left: null,
+        right: null,
+        leftFrame: null,
+        rightFrame: null
+    };
+
+    if (!Array.isArray(frames) || frames.length === 0) {
+        return result;
+    }
+
+    // 選択フレームと、その前後2フレームを候補にする
+    const frameNumbers = new Set();
+
+    const base = Number(selectedFrame);
+
+    if (!Number.isFinite(base)) {
+        return result;
+    }
+
+    for (let offset = -2; offset <= 2; offset++) {
+        const index = base + offset;
+
+        if (index >= 0 && index < frames.length) {
+            frameNumbers.add(index);
+        }
+    }
+
+    // 選択された着手候補グループのフレームも追加
+    if (Array.isArray(selectedGroup)) {
+        selectedGroup.forEach(candidate => {
+            const index = Number(candidate?.frame);
+
+            if (
+                Number.isFinite(index) &&
+                index >= 0 &&
+                index < frames.length &&
+                Math.abs(index - base) <= 2
+            ) {
+                frameNumbers.add(index);
+            }
+        });
+    }
+
+    // 選択フレームに近い順に確認
+    const sortedFrames = Array.from(frameNumbers)
+        .sort((a, b) => Math.abs(a - base) - Math.abs(b - base));
+
+    function validPoint(point) {
+        return (
+            point &&
+            Number.isFinite(Number(point.x)) &&
+            Number.isFinite(Number(point.y))
+        );
+    }
+
+    for (const index of sortedFrames) {
+        const frame = frames[index];
+
+        if (!frame) continue;
+
+        if (
+            !result.left &&
+            validPoint(frame.leftHandPositionRelativeToVault)
+        ) {
+            result.left = {
+                x: Number(frame.leftHandPositionRelativeToVault.x),
+                y: Number(frame.leftHandPositionRelativeToVault.y)
+            };
+
+            result.leftFrame = frame.frame ?? index;
+        }
+
+        if (
+            !result.right &&
+            validPoint(frame.rightHandPositionRelativeToVault)
+        ) {
+            result.right = {
+                x: Number(frame.rightHandPositionRelativeToVault.x),
+                y: Number(frame.rightHandPositionRelativeToVault.y)
+            };
+
+            result.rightFrame = frame.frame ?? index;
+        }
+
+        if (result.left && result.right) {
+            break;
+        }
+    }
+
+    return result;
+}
+
+
+function evaluateHandPlacement(frame, pointsOverride) {
+
+    if (!frame && !pointsOverride) {
         return {
             score: 0,
             text: "原因：フレームデータを取得できません。"
         };
     }
 
-    const left = frame.leftHandPositionRelativeToVault;
-    const right = frame.rightHandPositionRelativeToVault;
+    const left =
+        pointsOverride?.left ||
+        frame?.leftHandPositionRelativeToVault;
+
+    const right =
+        pointsOverride?.right ||
+        frame?.rightHandPositionRelativeToVault;
 
     function validPoint(point) {
         return (
             point &&
-            Number.isFinite(point.x) &&
-            Number.isFinite(point.y)
+            Number.isFinite(Number(point.x)) &&
+            Number.isFinite(Number(point.y))
         );
     }
 
-    if (!validPoint(left) || !validPoint(right)) {
-        return {
-            score: 0,
-            text: "原因：左右の手首の天板基準座標を取得できません。"
-        };
-    }
-
-    // 目標位置：中央よりさらに奥側
+    // 目標位置・評価範囲は従来の設定を維持
     const TARGET_MIN = 0.75;
     const TARGET_MAX = 0.90;
 
-    // 評価可能な範囲
     const OUTER_MIN = 0.60;
     const OUTER_MAX = 0.98;
 
-    const leftTarget =
-        left.x >= TARGET_MIN && left.x <= TARGET_MAX;
+    function getScore(x) {
+        if (x >= TARGET_MIN && x <= TARGET_MAX) {
+            return 2;
+        }
 
-    const rightTarget =
-        right.x >= TARGET_MIN && right.x <= TARGET_MAX;
+        if (x >= OUTER_MIN && x <= OUTER_MAX) {
+            return 1;
+        }
 
-    const leftOuter =
-        left.x >= OUTER_MIN && left.x <= OUTER_MAX;
-
-    const rightOuter =
-        right.x >= OUTER_MIN && right.x <= OUTER_MAX;
-
-    const x = (left.x + right.x) / 2;
-    const y = (left.y + right.y) / 2;
-
-const positionText =
-    ` 左手X=${left.x.toFixed(3)} / 右手X=${right.x.toFixed(3)}`;
-
-    let score;
-    let text;
-
-    if (leftTarget && rightTarget) {
-        score = 2;
-        text = "着手位置：左右とも目標位置（奥寄り）です（2点）。";
-    } else if (leftOuter && rightOuter) {
-        score = 1;
-        text = "着手位置：天板上ですが、目標位置から外れています（1点）。";
-    } else {
-        score = 0;
-        text = "着手位置：評価範囲から外れています（0点）。";
+        return 0;
     }
 
-text += positionText;
+    // 左右両方の手首が取得できた場合
+    if (validPoint(left) && validPoint(right)) {
+
+        const leftX = Number(left.x);
+        const leftY = Number(left.y);
+        const rightX = Number(right.x);
+        const rightY = Number(right.y);
+
+        const leftTarget =
+            leftX >= TARGET_MIN && leftX <= TARGET_MAX;
+
+        const rightTarget =
+            rightX >= TARGET_MIN && rightX <= TARGET_MAX;
+
+        const leftOuter =
+            leftX >= OUTER_MIN && leftX <= OUTER_MAX;
+
+        const rightOuter =
+            rightX >= OUTER_MIN && rightX <= OUTER_MAX;
+
+        let score;
+        let text;
+
+        if (leftTarget && rightTarget) {
+            score = 2;
+            text = "着手位置：左右とも目標位置（奥寄り）です（2点）。";
+        } else if (leftOuter && rightOuter) {
+            score = 1;
+            text = "着手位置：天板上ですが、目標位置から外れています（1点）。";
+        } else {
+            score = 0;
+            text = "着手位置：評価範囲から外れています（0点）。";
+        }
+
+        const x = (leftX + rightX) / 2;
+        const y = (leftY + rightY) / 2;
+
+        text +=
+            ` 左手X=${leftX.toFixed(3)} / 右手X=${rightX.toFixed(3)}`;
+
+        if (
+            pointsOverride?.leftFrame != null &&
+            pointsOverride?.rightFrame != null &&
+            pointsOverride.leftFrame !== pointsOverride.rightFrame
+        ) {
+            text +=
+                `（左手Frame ${pointsOverride.leftFrame} / 右手Frame ${pointsOverride.rightFrame}）`;
+        }
+
+        return {
+            score,
+            x,
+            y,
+            leftX,
+            leftY,
+            rightX,
+            rightY,
+            text
+        };
+    }
+
+    // 片手だけ取得できた場合
+    if (validPoint(left) || validPoint(right)) {
+
+        const point = validPoint(left) ? left : right;
+        const side = validPoint(left) ? "左手" : "右手";
+        const handX = Number(point.x);
+        const handY = Number(point.y);
+
+        const score = getScore(handX);
+
+        let text =
+            `着手位置：${side}のみの検出による暫定評価（${score}点）。`;
+
+        text += ` ${side}X=${handX.toFixed(3)}`;
+
+        const sourceFrame = validPoint(left)
+            ? pointsOverride?.leftFrame
+            : pointsOverride?.rightFrame;
+
+        if (sourceFrame != null) {
+            text += `（Frame ${sourceFrame}）`;
+        }
+
+        return {
+            score,
+            x: handX,
+            y: handY,
+            leftX: validPoint(left) ? handX : null,
+            leftY: validPoint(left) ? handY : null,
+            rightX: validPoint(right) ? handX : null,
+            rightY: validPoint(right) ? handY : null,
+            text
+        };
+    }
 
     return {
-        score: score,
-        x: x,
-        y: y,
-        leftX: left.x,
-        leftY: left.y,
-        rightX: right.x,
-        rightY: right.y,
-        text: text
+        score: 0,
+        text: "原因：左右いずれの手首も取得できません。"
     };
 }
 
