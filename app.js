@@ -70,13 +70,45 @@ let currentScoringResult = null;
 // 共通ユーティリティ
 // ============================================================
 
+
+// ============================================================
+// 共通ユーティリティ
+// ============================================================
+
 function getCurrentSkill() {
     return skillElement?.value || "開脚跳び";
+}
+
+function getEScoreMax(skill = getCurrentSkill()) {
+    return skill === "台上前転" ? 8 : 5;
+}
+
+function updateEScoreControl(resetValue = false) {
+    if (!eScoreElement) return;
+
+    const maxScore = getEScoreMax();
+
+    eScoreElement.min = "0";
+    eScoreElement.max = String(maxScore);
+    eScoreElement.step = "0.1";
+
+    if (resetValue) {
+        eScoreElement.value = maxScore.toFixed(1);
+    } else {
+        const currentValue = getFiniteNumber(eScoreElement.value);
+
+        if (currentValue !== null && currentValue > maxScore) {
+            eScoreElement.value = maxScore.toFixed(1);
+        }
+    }
+
+    updateTotal();
 }
 
 function isForwardRollSkill(skill = getCurrentSkill()) {
     return skill === "台上前転";
 }
+
 
 function getFiniteNumber(value) {
     if (value === null || value === undefined || value === "") {
@@ -138,13 +170,21 @@ function updateTotal() {
         eScoreElement?.value ?? eScoreElement?.textContent
     );
 
-    if (d === null || e === null) {
+    const maxEScore = getEScoreMax();
+
+    if (
+        d === null ||
+        e === null ||
+        e < 0 ||
+        e > maxEScore
+    ) {
         totalScoreElement.textContent = "-";
         return;
     }
 
     totalScoreElement.textContent = (d + e).toFixed(1);
 }
+
 
 
 // ============================================================
@@ -1001,50 +1041,60 @@ async function saveCurrentResult() {
     const phase = currentScoringResult.phase || {};
     const isForwardRoll = skill === "台上前転";
 
-    let dScore = null;
-    let eScore = null;
-    let totalScore = null;
-    let enteredEScore = getFiniteNumber(eScoreElement?.value);
+  
+let dScore = null;
+let eScore = null;
+let totalScore = null;
+let enteredEScore = getFiniteNumber(eScoreElement?.value);
+const maxEScore = getEScoreMax(skill);
 
-    if (isForwardRoll) {
-        const complete =
-            currentScoringResult.isComplete === true &&
-            getFiniteNumber(currentScoringResult.fullScore) !== null;
+if (isForwardRoll) {
+    const complete =
+        currentScoringResult.isComplete === true &&
+        getFiniteNumber(currentScoringResult.fullScore) !== null;
 
-        if (complete) {
-            dScore = Number(currentScoringResult.fullScore);
-            eScore = enteredEScore;
-
-            if (
-                eScore === null ||
-                eScore < 0 ||
-                eScore > 10
-            ) {
-                throw new Error("Eスコアは0～10の範囲で入力してください。");
-            }
-
-            totalScore = dScore + eScore;
-        } else {
-            // 判定保留の場合は確定D/E/総合得点を保存しない
-            dScore = null;
-            eScore = null;
-            totalScore = null;
-        }
-    } else {
-        dScore = getFiniteNumber(currentScoringResult.score);
+    if (complete) {
+        dScore = Number(currentScoringResult.fullScore);
         eScore = enteredEScore;
-
-        if (dScore === null) {
-            throw new Error("Dスコアを取得できません。");
-        }
 
         if (
             eScore === null ||
             eScore < 0 ||
-            eScore > 10
+            eScore > maxEScore
         ) {
-            throw new Error("Eスコアは0～10の範囲で入力してください。");
+            throw new Error(
+                `台上前転のEスコアは0～${maxEScore}の範囲で入力してください。`
+            );
         }
+
+        totalScore = dScore + eScore;
+    } else {
+        // 判定保留の場合は確定D/E/総合得点を保存しない
+        dScore = null;
+        eScore = null;
+        totalScore = null;
+    }
+} else {
+    dScore = getFiniteNumber(currentScoringResult.score);
+    eScore = enteredEScore;
+
+    if (dScore === null) {
+        throw new Error("Dスコアを取得できません。");
+    }
+
+    if (
+        eScore === null ||
+        eScore < 0 ||
+        eScore > maxEScore
+    ) {
+        throw new Error(
+            `Eスコアは0～${maxEScore}の範囲で入力してください。`
+        );
+    }
+
+    totalScore = dScore + eScore;
+}
+
 
         updateTotal();
         totalScore = getFiniteNumber(totalScoreElement?.textContent);
@@ -1052,7 +1102,7 @@ async function saveCurrentResult() {
         if (totalScore === null) {
             throw new Error("総合得点を計算できませんでした。");
         }
-    }
+    
 
     const record = {
         className,
@@ -1108,9 +1158,9 @@ async function saveCurrentResult() {
     };
 
     return await window.VaultStorage.saveResult(record);
+
+
 }
-
-
 // ============================================================
 // 保存ボタン
 // ============================================================
@@ -1630,14 +1680,29 @@ if (savedResultsElement) {
 }
 
 
+
 // ============================================================
 // Eスコア変更時
 // ============================================================
 
 if (eScoreElement) {
-    eScoreElement.addEventListener("input", () => {
+    const normalizeEScore = () => {
+        const maxScore = getEScoreMax();
+        const value = getFiniteNumber(eScoreElement.value);
+
+        if (value !== null) {
+            if (value > maxScore) {
+                eScoreElement.value = maxScore.toFixed(1);
+            } else if (value < 0) {
+                eScoreElement.value = "0";
+            }
+        }
+
         updateTotal();
-    });
+    };
+
+    eScoreElement.addEventListener("input", normalizeEScore);
+    eScoreElement.addEventListener("change", normalizeEScore);
 }
 
 
@@ -1652,6 +1717,9 @@ if (skillElement) {
 
         setSaveButtonEnabled(false);
         clearAnalysisDisplay();
+
+        // 種目に応じてEスコアの上限と初期値を変更
+        updateEScoreControl(true);
 
         if (saveStatusElement) {
             saveStatusElement.textContent =
@@ -1675,6 +1743,9 @@ window.showForwardRollPhaseInfo = showForwardRollPhaseInfo;
 window.renderSavedResults = renderSavedResults;
 window.saveCurrentResult = saveCurrentResult;
 window.showSavedResultDetail = showSavedResultDetail;
+
+// Eスコアの初期設定
+updateEScoreControl(true);
 
 renderSavedResults();
 
