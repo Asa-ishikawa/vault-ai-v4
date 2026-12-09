@@ -1096,13 +1096,14 @@ if (isForwardRoll) {
 }
 
 
-        updateTotal();
-        totalScore = getFiniteNumber(totalScoreElement?.textContent);
-
-        if (totalScore === null) {
-            throw new Error("総合得点を計算できませんでした。");
+      
+        // DスコアとEスコアが確定している場合だけ合計点を計算
+        // 判定保留の場合は、得点をnullのまま保存する
+        if (dScore !== null && eScore !== null) {
+            totalScore = dScore + eScore;
+        } else {
+            totalScore = null;
         }
-    
 
     const record = {
         className,
