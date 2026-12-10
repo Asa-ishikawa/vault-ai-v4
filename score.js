@@ -3849,7 +3849,6 @@ function round3(value) {
 // 座標は画像全体を 0～1 とした正規化座標
 // ========================================================
 
-
 function getHandPointsFromNearbyFrames(
     frames,
     selectedFrame,
@@ -3866,42 +3865,49 @@ function getHandPointsFromNearbyFrames(
         return result;
     }
 
-    // 選択フレームと、その前後2フレームを候補にする
-    const frameNumbers = new Set();
-
     const base = Number(selectedFrame);
 
     if (!Number.isFinite(base)) {
         return result;
     }
 
-    for (let offset = -2; offset <= 2; offset++) {
-        const index = base + offset;
+    // フレーム番号を基準に検索する
+    const frameNumbers = new Set();
 
-        if (index >= 0 && index < frames.length) {
-            frameNumbers.add(index);
+    for (let offset = -2; offset <= 2; offset++) {
+        const number = base + offset;
+
+        if (number >= 0) {
+            frameNumbers.add(number);
         }
     }
 
-    // 選択された着手候補グループのフレームも追加
     if (Array.isArray(selectedGroup)) {
         selectedGroup.forEach(candidate => {
-            const index = Number(candidate?.frame);
+            const number = Number(candidate?.frame);
 
             if (
-                Number.isFinite(index) &&
-                index >= 0 &&
-                index < frames.length &&
-                Math.abs(index - base) <= 2
+                Number.isFinite(number) &&
+                Math.abs(number - base) <= 2
             ) {
-                frameNumbers.add(index);
+                frameNumbers.add(number);
             }
         });
     }
 
-    // 選択フレームに近い順に確認
-    const sortedFrames = Array.from(frameNumbers)
-        .sort((a, b) => Math.abs(a - base) - Math.abs(b - base));
+    const frameList = Array.from(frameNumbers)
+        .map(number => {
+            return frames.find(
+                frame => Number(frame.frame) === number
+            );
+        })
+        .filter(Boolean)
+        .sort((a, b) => {
+            return (
+                Math.abs(Number(a.frame) - base) -
+                Math.abs(Number(b.frame) - base)
+            );
+        });
 
     function validPoint(point) {
         return (
@@ -3911,38 +3917,128 @@ function getHandPointsFromNearbyFrames(
         );
     }
 
-    for (const index of sortedFrames) {
-        const frame = frames[index];
+    function getWrist(frame, side) {
+        const directPoint =
+            side === "left"
+                ? frame.leftWrist
+                : frame.rightWrist;
 
-        if (!frame) continue;
+        if (validPoint(directPoint)) {
+            return directPoint;
+        }
 
-        if (
-            !result.left &&
-            validPoint(frame.leftHandPositionRelativeToVault)
-        ) {
-            result.left = {
-                x: Number(frame.leftHandPositionRelativeToVault.x),
-                y: Number(frame.leftHandPositionRelativeToVault.y)
+        const landmarkIndex =
+            side === "left" ? 15 : 16;
+
+        const landmark =
+            frame.landmarks?.[landmarkIndex];
+
+        return validPoint(landmark)
+            ? landmark
+            : null;
+    }
+
+    function validBox(box) {
+        return (
+            box &&
+            Number.isFinite(Number(box.x)) &&
+            Number.isFinite(Number(box.y)) &&
+            Number.isFinite(Number(box.width)) &&
+            Number.isFinite(Number(box.height)) &&
+            Number(box.width) > 0 &&
+            Number(box.height) > 0
+        );
+    }
+
+    function getNearestBox(frameNumber) {
+        let nearestBox = null;
+        let nearestDistance = Infinity;
+
+        for (const frame of frames) {
+            if (!validBox(frame.vaultBox)) {
+                continue;
+            }
+
+            const distance = Math.abs(
+                Number(frame.frame) - frameNumber
+            );
+
+            if (distance > 2) {
+                continue;
+            }
+
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearestBox = frame.vaultBox;
+            }
+        }
+
+        return nearestBox;
+    }
+
+    function calculateRelativePosition(side) {
+        for (const frame of frameList) {
+            const frameNumber = Number(frame.frame);
+
+            const wrist = getWrist(frame, side);
+
+            if (!validPoint(wrist)) {
+                continue;
+            }
+
+            // まず同じフレームの跳び箱位置を使用
+            let box = frame.vaultBox;
+
+            // 同じフレームにない場合は前後2フレームから補完
+            if (!validBox(box)) {
+                box = getNearestBox(frameNumber);
+            }
+
+            if (!validBox(box)) {
+                continue;
+            }
+
+            const x =
+                (Number(wrist.x) - Number(box.x)) /
+                Number(box.width);
+
+            const y =
+                (Number(wrist.y) - Number(box.y)) /
+                Number(box.height);
+
+            if (
+                !Number.isFinite(x) ||
+                !Number.isFinite(y)
+            ) {
+                continue;
+            }
+
+            return {
+                point: {
+                    x: x,
+                    y: y
+                },
+                frame: frameNumber
             };
-
-            result.leftFrame = frame.frame ?? index;
         }
 
-        if (
-            !result.right &&
-            validPoint(frame.rightHandPositionRelativeToVault)
-        ) {
-            result.right = {
-                x: Number(frame.rightHandPositionRelativeToVault.x),
-                y: Number(frame.rightHandPositionRelativeToVault.y)
-            };
+        return null;
+    }
 
-            result.rightFrame = frame.frame ?? index;
-        }
+    const leftResult =
+        calculateRelativePosition("left");
 
-        if (result.left && result.right) {
-            break;
-        }
+    const rightResult =
+        calculateRelativePosition("right");
+
+    if (leftResult) {
+        result.left = leftResult.point;
+        result.leftFrame = leftResult.frame;
+    }
+
+    if (rightResult) {
+        result.right = rightResult.point;
+        result.rightFrame = rightResult.frame;
     }
 
     return result;
