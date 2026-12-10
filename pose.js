@@ -38,6 +38,8 @@ let analysisPromise = Promise.resolve();
 let resolveAnalysis = null;
 
 let analysisRunning = false;
+// ウォームアップ中かどうか
+let poseWarmingUp = false;
 
 // 現在の解析対象
 let activeVideo = null;
@@ -326,7 +328,10 @@ async function initializePose() {
 
             if (!analysisRunning) return;
 
-            if (activeToken !== analysisToken) return;
+// ウォームアップ中は採点データに登録しない
+if (poseWarmingUp) return;
+
+if (activeToken !== analysisToken) return;
 
             if (!activeVideo || !activeCanvas || !activeCtx) {
                 return;
@@ -436,7 +441,7 @@ function waitForPoseComplete() {
 // リアルタイム表示用Poseの初期化
 // ============================================================
 
-function initializeDisplayPose(token) {
+async function initializeDisplayPose(token) {
 
     if (displayPose) {
 
@@ -456,16 +461,15 @@ function initializeDisplayPose(token) {
             `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
 
     });
+await displayPose.setOptions({
 
-    displayPose.setOptions({
+    modelComplexity: 0,
+    smoothLandmarks: true,
+    enableSegmentation: false,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.6
 
-        modelComplexity: 0,
-        smoothLandmarks: true,
-        enableSegmentation: false,
-        minDetectionConfidence: 0.6,
-        minTrackingConfidence: 0.6
-
-    });
+});
 
     displayPose.onResults(results => {
 
@@ -1006,6 +1010,107 @@ function sendPoseWithTimeout(
 
 
 // ============================================================
+// Ver10.1：採点用Poseウォームアップ
+// 本番解析前に最初の1フレームを処理する
+// ============================================================
+
+async function warmupPose(video, token) {
+
+    window.poseAnalysisStage =
+        "採点用Poseウォームアップ開始";
+
+    window.poseAnalysisExitReason =
+        "初回モデル起動準備中";
+
+    updatePoseDiagnostic(video);
+
+    // 動画の画像データが使える状態になるまで待つ
+    if (video.readyState < 2) {
+
+        await new Promise((resolve, reject) => {
+
+            const timer = setTimeout(() => {
+                cleanup();
+                reject(
+                    new Error("ウォームアップ用動画の読み込みが完了しません。")
+                );
+            }, 15000);
+
+            const cleanup = () => {
+                clearTimeout(timer);
+                video.removeEventListener("loadeddata", onReady);
+                video.removeEventListener("error", onError);
+            };
+
+            const onReady = () => {
+                cleanup();
+                resolve();
+            };
+
+            const onError = () => {
+                cleanup();
+                reject(
+                    new Error("ウォームアップ用動画の読み込みに失敗しました。")
+                );
+            };
+
+            video.addEventListener("loadeddata", onReady, { once: true });
+            video.addEventListener("error", onError, { once: true });
+
+            if (video.readyState >= 2) {
+                cleanup();
+                resolve();
+            }
+
+        });
+
+    }
+
+    if (token !== analysisToken) {
+        throw new Error("ウォームアップ中に解析がキャンセルされました。");
+    }
+
+    // 本番解析とは別の一時Canvasを使用
+    const info = createFrameCanvas(video);
+
+    info.ctx.drawImage(
+        video,
+        0,
+        0,
+        info.canvas.width,
+        info.canvas.height
+    );
+
+    window.poseAnalysisStage =
+        "採点用Pose：初回フレーム送信中";
+
+    updatePoseDiagnostic(video);
+
+    // 初回モデル起動には最大60秒を確保
+    await sendPoseWithTimeout(
+        pose,
+        info.canvas,
+        60000
+    );
+
+    if (token !== analysisToken) {
+        throw new Error("ウォームアップ完了前に解析がキャンセルされました。");
+    }
+
+    window.poseAnalysisStage =
+        "採点用Poseウォームアップ完了";
+
+    window.poseAnalysisExitReason =
+        "初回モデル起動成功";
+
+    updatePoseDiagnostic(video);
+
+    console.log("採点用Pose ウォームアップ完了");
+
+}
+
+
+// ============================================================
 // 解析開始
 // ============================================================
 
@@ -1079,30 +1184,41 @@ async function startPose(video, canvas, ctx) {
 
         updatePoseDiagnostic(video);
 
-        // ----------------------------------------------------
-        // リアルタイム表示用Pose
-        // ----------------------------------------------------
-
-       
+     
 // ----------------------------------------------------
-// Ver10.1診断
-// 表示用Poseを一時停止し、採点用Pose単独で検証
+// Ver10.1：採点用Poseのウォームアップ
 // ----------------------------------------------------
 
-if (displayPose) {
-    try {
-        displayPose.close();
-    } catch (error) {
-        console.warn("表示用Pose解放エラー:", error);
-    }
+poseWarmingUp = true;
 
-    displayPose = null;
+try {
+
+    await warmupPose(video, myToken);
+
+} finally {
+
+    poseWarmingUp = false;
+
 }
 
-activeDisplayCanvas = null;
-activeDisplayCtx = null;
+if (myToken !== analysisToken) return;
 
-console.log("診断：採点用Pose単独で解析します。");
+// ----------------------------------------------------
+// リアルタイム表示用Poseを再び有効化
+// ----------------------------------------------------
+
+await initializeDisplayPose(myToken);
+
+if (myToken !== analysisToken) return;
+
+startDisplayLoop(
+    video,
+    canvas,
+    ctx,
+    myToken
+);
+
+console.log("Ver10.1：ウォームアップ後、本番解析を開始します。");
 
 
         // ----------------------------------------------------
@@ -1779,6 +1895,7 @@ function clearPoseFrames() {
     }
 
     analysisRunning = false;
+    poseWarmingUp = false;
 
     // 解析専用動画を解放
     if (activeProcessingVideo) {
