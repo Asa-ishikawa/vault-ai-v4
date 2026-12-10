@@ -1083,25 +1083,27 @@ async function startPose(video, canvas, ctx) {
         // リアルタイム表示用Pose
         // ----------------------------------------------------
 
-        try {
+       
+// ----------------------------------------------------
+// Ver10.1診断
+// 表示用Poseを一時停止し、採点用Pose単独で検証
+// ----------------------------------------------------
 
-            initializeDisplayPose(myToken);
+if (displayPose) {
+    try {
+        displayPose.close();
+    } catch (error) {
+        console.warn("表示用Pose解放エラー:", error);
+    }
 
-            startDisplayLoop(
-                video,
-                canvas,
-                ctx,
-                myToken
-            );
+    displayPose = null;
+}
 
-        } catch (displayError) {
+activeDisplayCanvas = null;
+activeDisplayCtx = null;
 
-            console.warn(
-                "リアルタイム表示用Poseの初期化に失敗:",
-                displayError
-            );
+console.log("診断：採点用Pose単独で解析します。");
 
-        }
 
         // ----------------------------------------------------
         // 解析専用動画を使ったフレーム解析
