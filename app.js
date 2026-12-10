@@ -583,70 +583,168 @@ function showVaultDiagnostic(frames, phase) {
 
     if (!vaultDiagnostic) return;
 
-    const handContactFrame = frames.find(frame => {
-        return frame.frame === phase.handContact;
-    });
-
-    if (
-        handContactFrame &&
-        handContactFrame.handPositionRelativeToVault
-    ) {
-        phase.handPositionRelativeToVault =
-            handContactFrame.handPositionRelativeToVault;
-
-        console.log(
-            "着手位置（跳び箱基準）:",
-            phase.handPositionRelativeToVault
-        );
-    } else {
-        phase.handPositionRelativeToVault = null;
-        console.log("着手位置：取得できませんでした");
+    if (!Array.isArray(frames) || frames.length === 0) {
+        vaultDiagnostic.textContent =
+            "診断できる骨格データがありません。";
+        return;
     }
 
-    const box = handContactFrame?.vaultBox;
-    const leftHand =
-        handContactFrame?.leftHandPositionRelativeToVault;
-    const rightHand =
-        handContactFrame?.rightHandPositionRelativeToVault;
-    const centerHand =
-        handContactFrame?.handPositionRelativeToVault;
+    const target = Number(phase?.handContact);
 
-    const formatPoint = point => {
-        if (
-            !point ||
-            !Number.isFinite(point.x) ||
-            !Number.isFinite(point.y)
-        ) {
-            return "取得できません";
+    if (!Number.isFinite(target)) {
+        vaultDiagnostic.textContent =
+            "着手フレームを取得できません。";
+        return;
+    }
+
+    // 着手フレームの位置を探す
+    let baseIndex = frames.findIndex(frame =>
+        Number(frame.frame) === target
+    );
+
+    if (baseIndex < 0 && target >= 0 && target < frames.length) {
+        baseIndex = Math.floor(target);
+    }
+
+    if (baseIndex < 0) {
+        vaultDiagnostic.textContent =
+            "着手フレームに対応するデータがありません。";
+        return;
+    }
+
+    function validPoint(point) {
+        return point &&
+            Number.isFinite(Number(point.x)) &&
+            Number.isFinite(Number(point.y));
+    }
+
+    function validBox(box) {
+        return box &&
+            Number.isFinite(Number(box.x)) &&
+            Number.isFinite(Number(box.y)) &&
+            Number.isFinite(Number(box.width)) &&
+            Number.isFinite(Number(box.height)) &&
+            Number(box.width) > 0 &&
+            Number(box.height) > 0;
+    }
+
+    function getWrist(frame, side) {
+        const direct = side === "left"
+            ? frame.leftWrist
+            : frame.rightWrist;
+
+        if (validPoint(direct)) return direct;
+
+        const landmarkIndex = side === "left" ? 15 : 16;
+        const landmark = frame.landmarks?.[landmarkIndex];
+
+        return validPoint(landmark) ? landmark : null;
+    }
+
+    // 着手フレームの前後2フレームを調べる
+    const nearby = [];
+
+    for (let offset = -2; offset <= 2; offset++) {
+        const index = baseIndex + offset;
+
+        if (index >= 0 && index < frames.length) {
+            nearby.push({
+                index,
+                frame: frames[index]
+            });
+        }
+    }
+
+    nearby.sort((a, b) =>
+        Math.abs(a.index - baseIndex) -
+        Math.abs(b.index - baseIndex)
+    );
+
+    // 近くのフレームから跳び箱を取得
+    let box = null;
+    let boxFrame = null;
+
+    for (const item of nearby) {
+        if (validBox(item.frame.vaultBox)) {
+            box = item.frame.vaultBox;
+            boxFrame = item.frame.frame ?? item.index;
+            break;
+        }
+    }
+
+    function findHand(side) {
+        for (const item of nearby) {
+            const wrist = getWrist(item.frame, side);
+
+            if (!validPoint(wrist)) continue;
+
+            if (!validBox(box)) continue;
+
+            const x =
+                (Number(wrist.x) - Number(box.x)) /
+                Number(box.width);
+
+            const y =
+                (Number(wrist.y) - Number(box.y)) /
+                Number(box.height);
+
+            if (!Number.isFinite(x) || !Number.isFinite(y)) {
+                continue;
+            }
+
+            return {
+                x,
+                y,
+                frame: item.frame.frame ?? item.index
+            };
         }
 
-        return `X=${point.x.toFixed(3)} / Y=${point.y.toFixed(3)}`;
-    };
+        return null;
+    }
 
-    const formatBox = value => {
-        if (!value) return "検出できません";
+    const leftHand = findHand("left");
+    const rightHand = findHand("right");
 
-        const x = getFiniteNumber(value.x);
-        const y = getFiniteNumber(value.y);
-        const width = getFiniteNumber(value.width);
-        const height = getFiniteNumber(value.height);
-
-        if ([x, y, width, height].some(v => v === null)) {
-            return "検出データが不完全です";
-        }
+    function formatPoint(point) {
+        if (!point) return "取得できません";
 
         return (
-            `X=${x.toFixed(3)} / Y=${y.toFixed(3)}\n` +
-            `幅=${width.toFixed(3)} / 高さ=${height.toFixed(3)}`
+            `X=${point.x.toFixed(3)} / ` +
+            `Y=${point.y.toFixed(3)} ` +
+            `（フレーム ${point.frame}）`
         );
-    };
+    }
+
+    const boxText = validBox(box)
+        ? (
+            `X=${Number(box.x).toFixed(3)} / ` +
+            `Y=${Number(box.y).toFixed(3)} / ` +
+            `幅=${Number(box.width).toFixed(3)} / ` +
+            `高さ=${Number(box.height).toFixed(3)} ` +
+            `（フレーム ${boxFrame}）`
+        )
+        : "検出できません";
+
+    // 診断表示用
+    phase.handPositionRelativeToVault =
+        leftHand && rightHand
+            ? {
+                x: (leftHand.x + rightHand.x) / 2,
+                y: (leftHand.y + rightHand.y) / 2
+            }
+            : null;
 
     vaultDiagnostic.textContent =
         `【着手位置診断】\n` +
-        `跳び箱：${formatBox(box)}\n` +
+        `着手フレーム：${target}\n` +
+        `跳び箱：${boxText}\n` +
         `左手：${formatPoint(leftHand)}\n` +
         `右手：${formatPoint(rightHand)}\n` +
-        `手の中心：${formatPoint(centerHand)}`;
+        `手の中心：${
+            phase.handPositionRelativeToVault
+                ? `X=${phase.handPositionRelativeToVault.x.toFixed(3)} / Y=${phase.handPositionRelativeToVault.y.toFixed(3)}`
+                : "両手を取得できません"
+        }`;
 }
 
 
