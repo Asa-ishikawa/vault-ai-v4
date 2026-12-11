@@ -112,12 +112,13 @@ function calculateDScore(frames, phase) {
     // ① 膝
     // ========================================================
 
-    const kneeData =
-        calculateKneeScore(
-            frames,
-            handFrame
-        );
-
+   const kneeData =
+    calculateKneeScore(
+        frames,
+        handFrame,
+        highestHipFrame,
+        landingFrame
+    );
 
     // ========================================================
     // ② 腰
@@ -294,93 +295,200 @@ function calculateDScore(frames, phase) {
 // 150未満 → 0点
 // ============================================================
 
+// ============================================================
+// ① 膝の伸び Ver6.6
+//
+// 着手後から着地前までの複数フレームを測定
+// 左右の膝角度を取得
+// visibilityが低いデータは除外
+// 中央値で評価
+//
+// 暫定基準
+// 160以上 → 2点
+// 150以上 → 1点
+// 150未満 → 0点
+// ============================================================
+
 function calculateKneeScore(
     frames,
-    frameIndex
+    handFrame,
+    highestHipFrame,
+    landingFrame
 ) {
 
-    const frame =
-        getFrame(
-            frames,
-            frameIndex
-        );
-
-
-    const angle =
-        getKneeAngle(frame);
-
-
-    // 実測値が取れない場合
-    if (!Number.isFinite(angle)) {
-
-        return {
-
-            score: 0,
-
-            value: null,
-
-            measured:
-                "取得できませんでした",
-
-            text:
-                "膝角度を確認できませんでした。",
-
-            threshold0:
-                "150°未満",
-
-            threshold1:
-                "150°以上160°未満",
-
-            threshold2:
-                "160°以上"
-
-        };
-
+    if (
+        !Array.isArray(frames) ||
+        frames.length === 0
+    ) {
+        return createKneeFailure();
     }
 
+    // --------------------------------------------------------
+    // 測定範囲
+    // 着手後から着地前まで
+    // --------------------------------------------------------
+
+    const start = Math.max(
+        0,
+        Math.min(
+            frames.length - 1,
+            Math.round(Number(handFrame)) + 1
+        )
+    );
+
+    const end = Math.max(
+        start,
+        Math.min(
+            frames.length - 1,
+            Math.round(Number(landingFrame)) - 1
+        )
+    );
+
+    const angleValues = [];
+
+    // --------------------------------------------------------
+    // 各フレームの膝角度を取得
+    // --------------------------------------------------------
+
+    for (let i = start; i <= end; i++) {
+
+        const frame = getFrame(frames, i);
+
+        const angle = getKneeAngle(frame);
+
+        if (!Number.isFinite(angle)) {
+            continue;
+        }
+
+        if (angle < 60 || angle > 180) {
+            continue;
+        }
+
+        angleValues.push({
+            frame: i,
+            angle: angle,
+            distance: Math.abs(
+                i - Number(highestHipFrame)
+            )
+        });
+    }
+
+    // --------------------------------------------------------
+    // 有効データがない場合
+    // --------------------------------------------------------
+
+    if (angleValues.length === 0) {
+        return createKneeFailure();
+    }
+
+    // --------------------------------------------------------
+    // 最高点付近のデータを優先
+    // ただし、測定できた全データから中央値を計算する
+    // --------------------------------------------------------
+
+    const sorted = angleValues
+        .map(item => item.angle)
+        .sort((a, b) => a - b);
+
+    const middle = Math.floor(sorted.length / 2);
+
+    let measured;
+
+    if (sorted.length % 2 === 0) {
+        measured = (
+            sorted[middle - 1] +
+            sorted[middle]
+        ) / 2;
+    } else {
+        measured = sorted[middle];
+    }
+
+    if (!Number.isFinite(measured)) {
+        return createKneeFailure();
+    }
+
+    // --------------------------------------------------------
+    // 採点
+    // --------------------------------------------------------
 
     let score = 0;
     let text = "";
 
-
-    if (angle >= 160) {
-
+    if (measured >= 160) {
         score = 2;
-
-        text =
-            "膝がよく伸びています。";
-
+        text = "膝がよく伸びています。";
     }
 
-    else if (angle >= 150) {
-
+    else if (measured >= 150) {
         score = 1;
-
         text =
             "膝はある程度伸びています。もう少し伸ばすことを意識しましょう。";
-
     }
 
     else {
-
         score = 0;
-
-        text =
-            "膝の伸びを確認しましょう。";
-
+        text = "膝の伸びを確認しましょう。";
     }
 
+    // --------------------------------------------------------
+    // 診断情報
+    // --------------------------------------------------------
+
+    console.log(
+        "========== 膝角度判定 Ver6.6 =========="
+    );
+
+    console.log(
+        "測定範囲:",
+        start,
+        "～",
+        end
+    );
+
+    console.log(
+        "取得フレーム数:",
+        angleValues.length
+    );
+
+    console.log(
+        "膝角度候補:",
+        angleValues
+    );
+
+    console.log(
+        "膝角度中央値:",
+        measured
+    );
+
+    console.log(
+        "膝評価:",
+        score
+    );
+
+    // --------------------------------------------------------
+    // 結果
+    // --------------------------------------------------------
 
     return {
-
         score: score,
 
-        value: round1(angle),
+        value: round1(measured),
 
         measured:
-            round1(angle) + "°",
+            round1(measured) + "°",
 
         text: text,
+
+        candidateCount:
+            angleValues.length,
+
+        selectedFrame:
+            angleValues.reduce(
+                (best, item) =>
+                    item.distance < best.distance
+                        ? item
+                        : best
+            ).frame,
 
         threshold0:
             "150°未満",
@@ -390,10 +498,41 @@ function calculateKneeScore(
 
         threshold2:
             "160°以上"
-
     };
 }
 
+
+// ============================================================
+// 膝角度が取得できなかった場合
+// ============================================================
+
+function createKneeFailure() {
+
+    return {
+        score: 0,
+
+        value: null,
+
+        measured:
+            "取得できませんでした",
+
+        text:
+            "膝角度を確認できませんでした。",
+
+        candidateCount: 0,
+
+        selectedFrame: null,
+
+        threshold0:
+            "150°未満",
+
+        threshold1:
+            "150°以上160°未満",
+
+        threshold2:
+            "160°以上"
+    };
+}
 
 // ============================================================
 // ② 腰の位置
@@ -2939,130 +3078,105 @@ return {
 // 膝角度取得
 // ============================================================
 
+// ============================================================
+// 膝角度取得 Ver6.6
+//
+// MediaPipeランドマーク
+// 左：股関節23・膝25・足首27
+// 右：股関節24・膝26・足首28
+// ============================================================
+
 function getKneeAngle(frame) {
 
     if (!frame) {
-
         return NaN;
-
     }
 
-
-    // --------------------------------------------------------
-    // 既存utils.jsに関数がある場合
-    // --------------------------------------------------------
-
-    if (
-        typeof calculateKneeAngle ===
-        "function"
-    ) {
-
-        try {
-
-            const value =
-                Number(
-                    calculateKneeAngle(
-                        frame
-                    )
-                );
-
-
-            if (
-                Number.isFinite(value)
-            ) {
-
-                return value;
-
-            }
-
-
-        }
-
-        catch (e) {
-
-            console.warn(
-                "calculateKneeAngleエラー:",
-                e
-            );
-
-        }
-
-    }
-
-
-    // --------------------------------------------------------
-    // 左右膝を直接計算
-    // --------------------------------------------------------
-
-    const landmarks =
-        getLandmarks(frame);
-
+    const landmarks = getLandmarks(frame);
 
     if (
         !landmarks ||
-        landmarks.length < 27
+        landmarks.length < 29
     ) {
-
         return NaN;
-
     }
 
+    const MIN_VISIBILITY = 0.40;
 
-    const left =
-        calculateAngle(
-            landmarks[23],
-            landmarks[25],
-            landmarks[27]
+    function getSideAngle(
+        hipIndex,
+        kneeIndex,
+        ankleIndex
+    ) {
+
+        const hip = landmarks[hipIndex];
+        const knee = landmarks[kneeIndex];
+        const ankle = landmarks[ankleIndex];
+
+        if (!hip || !knee || !ankle) {
+            return NaN;
+        }
+
+        const points = [hip, knee, ankle];
+
+        for (const point of points) {
+
+            const x = Number(point.x);
+            const y = Number(point.y);
+
+            const visibility =
+                point.visibility === undefined
+                    ? 1
+                    : Number(point.visibility);
+
+            if (
+                !Number.isFinite(x) ||
+                !Number.isFinite(y) ||
+                !Number.isFinite(visibility) ||
+                visibility < MIN_VISIBILITY
+            ) {
+                return NaN;
+            }
+        }
+
+        return calculateAngle(
+            hip,
+            knee,
+            ankle
         );
+    }
 
+    const leftAngle = getSideAngle(
+        23,
+        25,
+        27
+    );
 
-    const right =
-        calculateAngle(
-            landmarks[24],
-            landmarks[26],
-            landmarks[28]
-        );
-
+    const rightAngle = getSideAngle(
+        24,
+        26,
+        28
+    );
 
     const values = [];
 
-
-    if (
-        Number.isFinite(left)
-    ) {
-
-        values.push(left);
-
+    if (Number.isFinite(leftAngle)) {
+        values.push(leftAngle);
     }
 
-
-    if (
-        Number.isFinite(right)
-    ) {
-
-        values.push(right);
-
+    if (Number.isFinite(rightAngle)) {
+        values.push(rightAngle);
     }
 
-
-    if (
-        values.length === 0
-    ) {
-
+    if (values.length === 0) {
         return NaN;
-
     }
 
-
-    return (
-        values.reduce(
-            (a, b) => a + b,
-            0
-        ) /
-        values.length
-    );
+    return values.reduce(
+        (sum, value) => sum + value,
+        0
+    ) / values.length;
 }
-
 
 // ============================================================
 // 腰中心取得
