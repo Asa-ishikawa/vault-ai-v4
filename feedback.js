@@ -267,6 +267,31 @@ function showFeedback(result) {
     const knee = details.knee || {};
     const hip = details.hip || {};
     const hand = details.hand || {};
+    // ------------------------------------------------------------
+// 膝角度診断表示
+// ------------------------------------------------------------
+
+const kneeDebug = document.getElementById("kneeDebug");
+
+if (kneeDebug) {
+
+    const candidateCount =
+        knee.candidateCount ?? 0;
+
+    const selectedFrame =
+        knee.selectedFrame ?? "-";
+
+    const kneeAngle =
+        knee.value !== undefined &&
+        knee.value !== null
+            ? Number(knee.value).toFixed(1) + "°"
+            : "取得できませんでした";
+
+    kneeDebug.textContent =
+        "膝角度候補：" + candidateCount + "件" +
+        " ／ 選択フレーム：" + selectedFrame +
+        " ／ 膝角度：" + kneeAngle;
+}
     const takeOff = details.takeOff || {};
     const landing = details.landing || {};
 
