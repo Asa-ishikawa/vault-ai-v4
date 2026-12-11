@@ -3870,13 +3870,16 @@ function getHandPointsFromNearbyFrames(
         return result;
     }
 
-    // フレーム番号を基準に検索する
+    // --------------------------------------------------------
+    // 調べるフレーム番号を集める
+    // --------------------------------------------------------
+
     const frameNumbers = new Set();
 
     for (let offset = -2; offset <= 2; offset++) {
-        const number = base + offset;
+        const number = Math.round(base) + offset;
 
-        if (number >= 0) {
+        if (number >= 0 && number < frames.length) {
             frameNumbers.add(number);
         }
     }
@@ -3887,26 +3890,29 @@ function getHandPointsFromNearbyFrames(
 
             if (
                 Number.isFinite(number) &&
-                Math.abs(number - base) <= 2
+                Math.abs(number - base) <= 2 &&
+                number >= 0 &&
+                number < frames.length
             ) {
-                frameNumbers.add(number);
+                frameNumbers.add(Math.round(number));
             }
         });
     }
 
+    // 配列の位置をフレーム番号として使用する
     const frameList = Array.from(frameNumbers)
-        .map(number => {
-            return frames.find(
-                frame => Number(frame.frame) === number
-            );
-        })
-        .filter(Boolean)
         .sort((a, b) => {
-            return (
-                Math.abs(Number(a.frame) - base) -
-                Math.abs(Number(b.frame) - base)
-            );
-        });
+            return Math.abs(a - base) - Math.abs(b - base);
+        })
+        .map(index => ({
+            index: index,
+            data: frames[index]
+        }))
+        .filter(item => item.data);
+
+    // --------------------------------------------------------
+    // 座標の有効性
+    // --------------------------------------------------------
 
     function validPoint(point) {
         return (
@@ -3916,7 +3922,18 @@ function getHandPointsFromNearbyFrames(
         );
     }
 
+    // --------------------------------------------------------
+    // 手首を取得
+    // landmarksの保存形式の違いにも対応
+    // --------------------------------------------------------
+
     function getWrist(frame, side) {
+
+        if (!frame) {
+            return null;
+        }
+
+        // 直接保存された手首座標を優先
         const directPoint =
             side === "left"
                 ? frame.leftWrist
@@ -3926,16 +3943,29 @@ function getHandPointsFromNearbyFrames(
             return directPoint;
         }
 
+        // 共通関数でランドマークを取得
+        const landmarks = getLandmarks(frame);
+
+        if (!Array.isArray(landmarks)) {
+            return null;
+        }
+
+        // MediaPipe Pose
+        // 左手首：15
+        // 右手首：16
         const landmarkIndex =
             side === "left" ? 15 : 16;
 
-        const landmark =
-            frame.landmarks?.[landmarkIndex];
+        const landmark = landmarks[landmarkIndex];
 
         return validPoint(landmark)
             ? landmark
             : null;
     }
+
+    // --------------------------------------------------------
+    // 跳び箱の座標確認
+    // --------------------------------------------------------
 
     function validBox(box) {
         return (
@@ -3949,18 +3979,24 @@ function getHandPointsFromNearbyFrames(
         );
     }
 
-    function getNearestBox(frameNumber) {
+    // --------------------------------------------------------
+    // 近くのフレームから跳び箱を取得
+    // --------------------------------------------------------
+
+    function getNearestBox(frameIndex) {
+
         let nearestBox = null;
         let nearestDistance = Infinity;
 
-        for (const frame of frames) {
-            if (!validBox(frame.vaultBox)) {
+        for (let i = 0; i < frames.length; i++) {
+
+            const frame = frames[i];
+
+            if (!frame || !validBox(frame.vaultBox)) {
                 continue;
             }
 
-            const distance = Math.abs(
-                Number(frame.frame) - frameNumber
-            );
+            const distance = Math.abs(i - frameIndex);
 
             if (distance > 2) {
                 continue;
@@ -3975,9 +4011,16 @@ function getHandPointsFromNearbyFrames(
         return nearestBox;
     }
 
+    // --------------------------------------------------------
+    // 手首と跳び箱の相対位置を計算
+    // --------------------------------------------------------
+
     function calculateRelativePosition(side) {
-        for (const frame of frameList) {
-            const frameNumber = Number(frame.frame);
+
+        for (const item of frameList) {
+
+            const frame = item.data;
+            const frameIndex = item.index;
 
             const wrist = getWrist(frame, side);
 
@@ -3985,12 +4028,12 @@ function getHandPointsFromNearbyFrames(
                 continue;
             }
 
-            // まず同じフレームの跳び箱位置を使用
+            // 同じフレームの跳び箱情報を優先
             let box = frame.vaultBox;
 
-            // 同じフレームにない場合は前後2フレームから補完
+            // なければ近くのフレームから補完
             if (!validBox(box)) {
-                box = getNearestBox(frameNumber);
+                box = getNearestBox(frameIndex);
             }
 
             if (!validBox(box)) {
@@ -4017,12 +4060,16 @@ function getHandPointsFromNearbyFrames(
                     x: x,
                     y: y
                 },
-                frame: frameNumber
+                frame: frameIndex
             };
         }
 
         return null;
     }
+
+    // --------------------------------------------------------
+    // 左右の手首を取得
+    // --------------------------------------------------------
 
     const leftResult =
         calculateRelativePosition("left");
@@ -4039,6 +4086,44 @@ function getHandPointsFromNearbyFrames(
         result.right = rightResult.point;
         result.rightFrame = rightResult.frame;
     }
+
+    // --------------------------------------------------------
+    // 診断ログ
+    // --------------------------------------------------------
+
+    console.log(
+        "========== 手首取得診断 =========="
+    );
+
+    console.log(
+        "基準フレーム:",
+        base
+    );
+
+    console.log(
+        "確認フレーム:",
+        frameList.map(item => item.index)
+    );
+
+    console.log(
+        "左手首:",
+        result.left
+    );
+
+    console.log(
+        "右手首:",
+        result.right
+    );
+
+    console.log(
+        "左手首取得フレーム:",
+        result.leftFrame
+    );
+
+    console.log(
+        "右手首取得フレーム:",
+        result.rightFrame
+    );
 
     return result;
 }
