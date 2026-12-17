@@ -3871,44 +3871,36 @@ function getHandPointsFromNearbyFrames(
     }
 
     // --------------------------------------------------------
-    // 調べるフレーム番号を集める
+    // 調査対象フレームを集める
     // --------------------------------------------------------
 
     const frameNumbers = new Set();
 
     for (let offset = -2; offset <= 2; offset++) {
-        const number = Math.round(base) + offset;
+        const index = Math.round(base) + offset;
 
-        if (number >= 0 && number < frames.length) {
-            frameNumbers.add(number);
+        if (index >= 0 && index < frames.length) {
+            frameNumbers.add(index);
         }
     }
 
     if (Array.isArray(selectedGroup)) {
         selectedGroup.forEach(candidate => {
-            const number = Number(candidate?.frame);
+            const index = Number(candidate?.frame);
 
             if (
-                Number.isFinite(number) &&
-                Math.abs(number - base) <= 2 &&
-                number >= 0 &&
-                number < frames.length
+                Number.isFinite(index) &&
+                Math.abs(index - base) <= 2 &&
+                index >= 0 &&
+                index < frames.length
             ) {
-                frameNumbers.add(Math.round(number));
+                frameNumbers.add(Math.round(index));
             }
         });
     }
 
-    // 配列の位置をフレーム番号として使用する
     const frameList = Array.from(frameNumbers)
-        .sort((a, b) => {
-            return Math.abs(a - base) - Math.abs(b - base);
-        })
-        .map(index => ({
-            index: index,
-            data: frames[index]
-        }))
-        .filter(item => item.data);
+        .sort((a, b) => Math.abs(a - base) - Math.abs(b - base));
 
     // --------------------------------------------------------
     // 座標の有効性
@@ -3921,51 +3913,6 @@ function getHandPointsFromNearbyFrames(
             Number.isFinite(Number(point.y))
         );
     }
-
-    // --------------------------------------------------------
-    // 手首を取得
-    // landmarksの保存形式の違いにも対応
-    // --------------------------------------------------------
-
-    function getWrist(frame, side) {
-
-        if (!frame) {
-            return null;
-        }
-
-        // 直接保存された手首座標を優先
-        const directPoint =
-            side === "left"
-                ? frame.leftWrist
-                : frame.rightWrist;
-
-        if (validPoint(directPoint)) {
-            return directPoint;
-        }
-
-        // 共通関数でランドマークを取得
-        const landmarks = getLandmarks(frame);
-
-        if (!Array.isArray(landmarks)) {
-            return null;
-        }
-
-        // MediaPipe Pose
-        // 左手首：15
-        // 右手首：16
-        const landmarkIndex =
-            side === "left" ? 15 : 16;
-
-        const landmark = landmarks[landmarkIndex];
-
-        return validPoint(landmark)
-            ? landmark
-            : null;
-    }
-
-    // --------------------------------------------------------
-    // 跳び箱の座標確認
-    // --------------------------------------------------------
 
     function validBox(box) {
         return (
@@ -3980,150 +3927,159 @@ function getHandPointsFromNearbyFrames(
     }
 
     // --------------------------------------------------------
-    // 近くのフレームから跳び箱を取得
+    // 同一フレームから左右の手首を取得
     // --------------------------------------------------------
 
-    function getNearestBox(frameIndex) {
-
-        let nearestBox = null;
-        let nearestDistance = Infinity;
-
-        for (let i = 0; i < frames.length; i++) {
-
-            const frame = frames[i];
-
-            if (!frame || !validBox(frame.vaultBox)) {
-                continue;
-            }
-
-            const distance = Math.abs(i - frameIndex);
-
-            if (distance > 2) {
-                continue;
-            }
-
-            if (distance < nearestDistance) {
-                nearestDistance = distance;
-                nearestBox = frame.vaultBox;
-            }
+    function getWrist(frame, side) {
+        if (!frame) {
+            return null;
         }
 
-        return nearestBox;
-    }
+        const direct =
+            side === "left"
+                ? frame.leftWrist
+                : frame.rightWrist;
 
-    // --------------------------------------------------------
-    // 手首と跳び箱の相対位置を計算
-    // --------------------------------------------------------
-
-    function calculateRelativePosition(side) {
-
-        for (const item of frameList) {
-
-            const frame = item.data;
-            const frameIndex = item.index;
-
-            const wrist = getWrist(frame, side);
-
-            if (!validPoint(wrist)) {
-                continue;
-            }
-
-            // 同じフレームの跳び箱情報を優先
-            let box = frame.vaultBox;
-
-            // なければ近くのフレームから補完
-            if (!validBox(box)) {
-                box = getNearestBox(frameIndex);
-            }
-
-            if (!validBox(box)) {
-                continue;
-            }
-
-            const x =
-                (Number(wrist.x) - Number(box.x)) /
-                Number(box.width);
-
-            const y =
-                (Number(wrist.y) - Number(box.y)) /
-                Number(box.height);
-
-            if (
-                !Number.isFinite(x) ||
-                !Number.isFinite(y)
-            ) {
-                continue;
-            }
-
-            return {
-                point: {
-                    x: x,
-                    y: y
-                },
-                frame: frameIndex
-            };
+        if (validPoint(direct)) {
+            return direct;
         }
 
-        return null;
+        const landmarks = getLandmarks(frame);
+
+        if (!Array.isArray(landmarks)) {
+            return null;
+        }
+
+        const index = side === "left" ? 15 : 16;
+        const point = landmarks[index];
+
+        return validPoint(point) ? point : null;
     }
 
     // --------------------------------------------------------
-    // 左右の手首を取得
+    // 同一フレームに左右手首・跳び箱があるか確認
     // --------------------------------------------------------
 
-    const leftResult =
-        calculateRelativePosition("left");
+    const validCandidates = [];
 
-    const rightResult =
-        calculateRelativePosition("right");
+    for (const index of frameList) {
+        const frame = frames[index];
 
-    if (leftResult) {
-        result.left = leftResult.point;
-        result.leftFrame = leftResult.frame;
+        if (!frame) {
+            continue;
+        }
+
+        const leftWrist = getWrist(frame, "left");
+        const rightWrist = getWrist(frame, "right");
+        const box = frame.vaultBox;
+
+        // 左右両方と同じフレームの箱情報が必須
+        if (
+            !validPoint(leftWrist) ||
+            !validPoint(rightWrist) ||
+            !validBox(box)
+        ) {
+            continue;
+        }
+
+        const leftX =
+            (Number(leftWrist.x) - Number(box.x)) /
+            Number(box.width);
+
+        const leftY =
+            (Number(leftWrist.y) - Number(box.y)) /
+            Number(box.height);
+
+        const rightX =
+            (Number(rightWrist.x) - Number(box.x)) /
+            Number(box.width);
+
+        const rightY =
+            (Number(rightWrist.y) - Number(box.y)) /
+            Number(box.height);
+
+        if (
+            !Number.isFinite(leftX) ||
+            !Number.isFinite(leftY) ||
+            !Number.isFinite(rightX) ||
+            !Number.isFinite(rightY)
+        ) {
+            continue;
+        }
+
+        const leftVisibility =
+            leftWrist.visibility == null
+                ? 1
+                : Number(leftWrist.visibility);
+
+        const rightVisibility =
+            rightWrist.visibility == null
+                ? 1
+                : Number(rightWrist.visibility);
+
+        if (
+            !Number.isFinite(leftVisibility) ||
+            !Number.isFinite(rightVisibility) ||
+            leftVisibility < 0.20 ||
+            rightVisibility < 0.20
+        ) {
+            continue;
+        }
+
+        validCandidates.push({
+            frame: index,
+            left: { x: leftX, y: leftY },
+            right: { x: rightX, y: rightY },
+            visibility:
+                (leftVisibility + rightVisibility) / 2,
+            distanceFromBase: Math.abs(index - base)
+        });
     }
 
-    if (rightResult) {
-        result.right = rightResult.point;
-        result.rightFrame = rightResult.frame;
+    // --------------------------------------------------------
+    // 有効な同一フレームがない場合
+    // --------------------------------------------------------
+
+    if (validCandidates.length === 0) {
+        console.warn(
+            "着手位置：同一フレームで左右手首と跳び箱を取得できませんでした。"
+        );
+
+        return result;
     }
 
     // --------------------------------------------------------
-    // 診断ログ
+    // 基準フレームに近く、検出信頼度が高いものを選択
     // --------------------------------------------------------
 
-    console.log(
-        "========== 手首取得診断 =========="
-    );
+    validCandidates.sort((a, b) => {
+        if (a.distanceFromBase !== b.distanceFromBase) {
+            return a.distanceFromBase - b.distanceFromBase;
+        }
 
-    console.log(
-        "基準フレーム:",
-        base
-    );
+        return b.visibility - a.visibility;
+    });
 
-    console.log(
-        "確認フレーム:",
-        frameList.map(item => item.index)
-    );
+    const selected = validCandidates[0];
 
-    console.log(
-        "左手首:",
-        result.left
-    );
+    result.left = selected.left;
+    result.right = selected.right;
+    result.leftFrame = selected.frame;
+    result.rightFrame = selected.frame;
 
+    console.log("========== 同一フレーム手首診断 ==========");
+    console.log("基準フレーム:", base);
+    console.log("採用フレーム:", selected.frame);
+    console.log("左手首:", selected.left);
+    console.log("右手首:", selected.right);
     console.log(
-        "右手首:",
-        result.right
+        "左右手首間距離:",
+        Math.sqrt(
+            Math.pow(selected.left.x - selected.right.x, 2) +
+            Math.pow(selected.left.y - selected.right.y, 2)
+        )
     );
-
-    console.log(
-        "左手首取得フレーム:",
-        result.leftFrame
-    );
-
-    console.log(
-        "右手首取得フレーム:",
-        result.rightFrame
-    );
+    console.log("跳び箱情報:", frames[selected.frame].vaultBox);
 
     return result;
 }
@@ -4134,6 +4090,8 @@ function evaluateHandPlacement(frame, pointsOverride) {
     if (!frame && !pointsOverride) {
         return {
             score: 0,
+            x: null,
+            y: null,
             text: "原因：フレームデータを取得できません。"
         };
     }
@@ -4154,124 +4112,83 @@ function evaluateHandPlacement(frame, pointsOverride) {
         );
     }
 
-    // 目標位置・評価範囲は従来の設定を維持
+    // 従来の採点基準を維持
     const TARGET_MIN = 0.75;
     const TARGET_MAX = 0.90;
 
     const OUTER_MIN = 0.60;
     const OUTER_MAX = 0.98;
 
-    function getScore(x) {
-        if (x >= TARGET_MIN && x <= TARGET_MAX) {
-            return 2;
-        }
-
-        if (x >= OUTER_MIN && x <= OUTER_MAX) {
-            return 1;
-        }
-
-        return 0;
-    }
-
-    // 左右両方の手首が取得できた場合
-    if (validPoint(left) && validPoint(right)) {
-
-        const leftX = Number(left.x);
-        const leftY = Number(left.y);
-        const rightX = Number(right.x);
-        const rightY = Number(right.y);
-
-        const leftTarget =
-            leftX >= TARGET_MIN && leftX <= TARGET_MAX;
-
-        const rightTarget =
-            rightX >= TARGET_MIN && rightX <= TARGET_MAX;
-
-        const leftOuter =
-            leftX >= OUTER_MIN && leftX <= OUTER_MAX;
-
-        const rightOuter =
-            rightX >= OUTER_MIN && rightX <= OUTER_MAX;
-
-        let score;
-        let text;
-
-        if (leftTarget && rightTarget) {
-            score = 2;
-            text = "着手位置：左右とも目標位置（奥寄り）です（2点）。";
-        } else if (leftOuter && rightOuter) {
-            score = 1;
-            text = "着手位置：天板上ですが、目標位置から外れています（1点）。";
-        } else {
-            score = 0;
-            text = "着手位置：評価範囲から外れています（0点）。";
-        }
-
-        const x = (leftX + rightX) / 2;
-        const y = (leftY + rightY) / 2;
-
-        text +=
-            ` 左手X=${leftX.toFixed(3)} / 右手X=${rightX.toFixed(3)}`;
-
-        if (
-            pointsOverride?.leftFrame != null &&
-            pointsOverride?.rightFrame != null &&
-            pointsOverride.leftFrame !== pointsOverride.rightFrame
-        ) {
-            text +=
-                `（左手Frame ${pointsOverride.leftFrame} / 右手Frame ${pointsOverride.rightFrame}）`;
-        }
-
+    if (!validPoint(left) || !validPoint(right)) {
         return {
-            score,
-            x,
-            y,
-            leftX,
-            leftY,
-            rightX,
-            rightY,
-            text
+            score: 0,
+            x: null,
+            y: null,
+            text: "原因：同一フレームで左右両方の手首を取得できません。"
         };
     }
 
-    // 片手だけ取得できた場合
-    if (validPoint(left) || validPoint(right)) {
+    const leftX = Number(left.x);
+    const leftY = Number(left.y);
+    const rightX = Number(right.x);
+    const rightY = Number(right.y);
 
-        const point = validPoint(left) ? left : right;
-        const side = validPoint(left) ? "左手" : "右手";
-        const handX = Number(point.x);
-        const handY = Number(point.y);
+    const leftTarget =
+        leftX >= TARGET_MIN && leftX <= TARGET_MAX;
 
-        const score = getScore(handX);
+    const rightTarget =
+        rightX >= TARGET_MIN && rightX <= TARGET_MAX;
 
-        let text =
-            `着手位置：${side}のみの検出による暫定評価（${score}点）。`;
+    const leftOuter =
+        leftX >= OUTER_MIN && leftX <= OUTER_MAX;
 
-        text += ` ${side}X=${handX.toFixed(3)}`;
+    const rightOuter =
+        rightX >= OUTER_MIN && rightX <= OUTER_MAX;
 
-        const sourceFrame = validPoint(left)
-            ? pointsOverride?.leftFrame
-            : pointsOverride?.rightFrame;
+    let score = 0;
+    let text = "";
 
-        if (sourceFrame != null) {
-            text += `（Frame ${sourceFrame}）`;
-        }
+    if (leftTarget && rightTarget) {
+        score = 2;
+        text = "着手位置：左右とも目標位置です（2点）。";
+    } else if (leftOuter && rightOuter) {
+        score = 1;
+        text = "着手位置：天板上ですが、目標位置から外れています（1点）。";
+    } else {
+        score = 0;
+        text = "着手位置：評価範囲から外れています（0点）。";
+    }
 
-        return {
-            score,
-            x: handX,
-            y: handY,
-            leftX: validPoint(left) ? handX : null,
-            leftY: validPoint(left) ? handY : null,
-            rightX: validPoint(right) ? handX : null,
-            rightY: validPoint(right) ? handY : null,
-            text
-        };
+    const x = (leftX + rightX) / 2;
+    const y = (leftY + rightY) / 2;
+
+    const wristDistance = Math.sqrt(
+        Math.pow(leftX - rightX, 2) +
+        Math.pow(leftY - rightY, 2)
+    );
+
+    text +=
+        ` 左手X=${leftX.toFixed(3)}` +
+        ` / 右手X=${rightX.toFixed(3)}` +
+        ` / 左右距離=${wristDistance.toFixed(3)}`;
+
+    if (
+        pointsOverride?.leftFrame != null &&
+        pointsOverride?.rightFrame != null
+    ) {
+        text += `（採用フレーム：${pointsOverride.leftFrame}）`;
     }
 
     return {
-        score: 0,
-        text: "原因：左右いずれの手首も取得できません。"
+        score: score,
+        x: x,
+        y: y,
+        leftX: leftX,
+        leftY: leftY,
+        rightX: rightX,
+        rightY: rightY,
+        wristDistance: wristDistance,
+        text: text
     };
 }
 
