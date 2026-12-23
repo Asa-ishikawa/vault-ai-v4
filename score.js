@@ -3930,31 +3930,37 @@ function getHandPointsFromNearbyFrames(
     // 同一フレームから左右の手首を取得
     // --------------------------------------------------------
 
-    function getWrist(frame, side) {
-        if (!frame) {
-            return null;
-        }
+function getWrist(frame, side) {
+    if (!frame) return null;
 
-        const direct =
-            side === "left"
-                ? frame.leftWrist
-                : frame.rightWrist;
+    // 左右ともMediaPipeの同一形式の骨格座標を使用
+    const landmarks = getLandmarks(frame);
 
-        if (validPoint(direct)) {
-            return direct;
-        }
-
-        const landmarks = getLandmarks(frame);
-
-        if (!Array.isArray(landmarks)) {
-            return null;
-        }
-
-        const index = side === "left" ? 15 : 16;
-        const point = landmarks[index];
-
-        return validPoint(point) ? point : null;
+    if (!Array.isArray(landmarks)) {
+        return null;
     }
+
+    const index = side === "left" ? 15 : 16;
+    const point = landmarks[index];
+
+    if (!validPoint(point)) {
+        return null;
+    }
+
+    const visibility =
+        point.visibility == null ? 1 : Number(point.visibility);
+
+    if (!Number.isFinite(visibility) || visibility < 0.20) {
+        return null;
+    }
+
+    return {
+        x: Number(point.x),
+        y: Number(point.y),
+        visibility
+    };
+}
+
 
     // --------------------------------------------------------
     // 同一フレームに左右手首・跳び箱があるか確認
