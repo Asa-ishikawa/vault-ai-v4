@@ -631,18 +631,28 @@ function showVaultDiagnostic(frames, phase) {
                 Number(b.height) > 0;
         }
 
-        function getWrist(frame, side) {
-            const direct = side === "left"
-                ? frame?.leftWrist
-                : frame?.rightWrist;
+function getWrist(frame, side) {
+    // MediaPipeの骨格座標に統一する
+    // 左手首：15、右手首：16
+    const index = side === "left" ? 15 : 16;
+    const landmark = frame?.landmarks?.[index];
 
-            if (validPoint(direct)) return direct;
+    if (!validPoint(landmark)) return null;
 
-            const index = side === "left" ? 15 : 16;
-            const landmark = frame?.landmarks?.[index];
+    // MediaPipeのvisibilityが極端に低い場合は採用しない
+    if (
+        landmark.visibility !== undefined &&
+        Number(landmark.visibility) < 0.5
+    ) {
+        return null;
+    }
 
-            return validPoint(landmark) ? landmark : null;
-        }
+    return {
+        x: Number(landmark.x),
+        y: Number(landmark.y)
+    };
+}
+
 
         // 同一フレーム内の箱と左右手首だけを採用
         let selected = null;

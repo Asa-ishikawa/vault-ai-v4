@@ -1659,8 +1659,9 @@ function onResults(results, video, canvas, ctx) {
 
     }));
 
-    const leftWrist = landmarks[15];
-    const rightWrist = landmarks[16];
+const leftWrist = landmarks[15];
+const rightWrist = landmarks[16];
+
 
     let handPosition = null;
 
