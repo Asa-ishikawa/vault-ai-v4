@@ -577,178 +577,238 @@ if (detectBtn) {
 // 開脚跳び・閉脚跳びの跳び箱診断
 // ============================================================
 
+// ============================================================
+// Ver10.1：着手位置診断の修正版
+//
+// 修正内容
+// ① 着手フレーム付近からデータを取得
+// ② 跳び箱・左右の手首を必ず同一フレームから取得
+// ③ 相対座標と画像全体の距離を分けて表示
+// ④ 別フレームの情報を混ぜない
+// ============================================================
+
 function showVaultDiagnostic(frames, phase) {
-    const element = document.getElementById("vaultDiagnostic");
 
-    if (!element) return;
+    let el = document.getElementById("vaultDiagnosticDetail");
 
-    try {
-        element.textContent = "着手位置診断を実行しています...";
+    if (!el) {
 
-        if (!Array.isArray(frames) || frames.length === 0) {
-            element.textContent = "骨格データがありません。";
-            return;
+        el = document.createElement("div");
+
+        el.id = "vaultDiagnosticDetail";
+
+        el.style.cssText = `
+            margin-top:10px;
+            padding:12px;
+            background:#f5f9ff;
+            border:1px solid #9bbce0;
+            border-radius:8px;
+            font-size:13px;
+            line-height:1.8;
+        `;
+
+        const parent = document.getElementById("vaultDiagnostic");
+
+        if (parent && parent.parentElement) {
+            parent.parentElement.appendChild(el);
+        } else {
+            document.body.appendChild(el);
         }
-
-        const target = Number(phase?.handContact);
-
-        if (!Number.isFinite(target)) {
-            element.textContent = "着手フレームを取得できません。";
-            return;
-        }
-
-        // フレーム番号が一致するデータを探す
-        let baseIndex = frames.findIndex(
-            frame => Number(frame?.frame) === target
-        );
-
-        // フレーム番号がない場合は配列位置として探す
-        if (baseIndex < 0 && target >= 0 && target < frames.length) {
-            baseIndex = Math.floor(target);
-        }
-
-        if (baseIndex < 0) {
-            element.textContent =
-                `着手フレーム ${target} に対応するデータがありません。`;
-            return;
-        }
-
-        function validPoint(point) {
-            return point &&
-                Number.isFinite(Number(point.x)) &&
-                Number.isFinite(Number(point.y));
-        }
-
-        function validBox(box) {
-            return box &&
-                Number.isFinite(Number(box.x)) &&
-                Number.isFinite(Number(box.y)) &&
-                Number.isFinite(Number(box.width)) &&
-                Number.isFinite(Number(box.height)) &&
-                Number(box.width) > 0 &&
-                Number(box.height) > 0;
-        }
-
-        function getWrist(frame, side) {
-            const direct = side === "left"
-                ? frame?.leftWrist
-                : frame?.rightWrist;
-
-            if (validPoint(direct)) return direct;
-
-            const landmarkIndex = side === "left" ? 15 : 16;
-            const landmark = frame?.landmarks?.[landmarkIndex];
-
-            return validPoint(landmark) ? landmark : null;
-        }
-
-        // 着手フレームに近い順に、前後2フレームを調べる
-        const nearby = [];
-
-        for (let offset = -2; offset <= 2; offset++) {
-            const index = baseIndex + offset;
-
-            if (index >= 0 && index < frames.length) {
-                nearby.push({
-                    index,
-                    frame: frames[index]
-                });
-            }
-        }
-
-        nearby.sort((a, b) =>
-            Math.abs(a.index - baseIndex) -
-            Math.abs(b.index - baseIndex)
-        );
-
-        // 跳び箱の位置を取得
-        let box = null;
-        let boxFrame = null;
-
-        for (const item of nearby) {
-            if (validBox(item.frame?.vaultBox)) {
-                box = item.frame.vaultBox;
-                boxFrame = item.frame.frame ?? item.index;
-                break;
-            }
-        }
-
-        function findHand(side) {
-            if (!validBox(box)) return null;
-
-            for (const item of nearby) {
-                const wrist = getWrist(item.frame, side);
-
-                if (!validPoint(wrist)) continue;
-
-                const x =
-                    (Number(wrist.x) - Number(box.x)) /
-                    Number(box.width);
-
-                const y =
-                    (Number(wrist.y) - Number(box.y)) /
-                    Number(box.height);
-
-                if (!Number.isFinite(x) || !Number.isFinite(y)) {
-                    continue;
-                }
-
-                return {
-                    x,
-                    y,
-                    frame: item.frame.frame ?? item.index
-                };
-            }
-
-            return null;
-        }
-
-        const leftHand = findHand("left");
-        const rightHand = findHand("right");
-
-        function formatPoint(point) {
-            if (!point) return "取得できません";
-
-            return (
-                `X=${point.x.toFixed(3)} / ` +
-                `Y=${point.y.toFixed(3)} ` +
-                `（フレーム ${point.frame}）`
-            );
-        }
-
-        const boxText = validBox(box)
-            ? (
-                `X=${Number(box.x).toFixed(3)} / ` +
-                `Y=${Number(box.y).toFixed(3)} / ` +
-                `幅=${Number(box.width).toFixed(3)} / ` +
-                `高さ=${Number(box.height).toFixed(3)} ` +
-                `（フレーム ${boxFrame}）`
-            )
-            : "検出できません";
-
-        let centerText = "両手を取得できません";
-
-        if (leftHand && rightHand) {
-            const centerX = (leftHand.x + rightHand.x) / 2;
-            const centerY = (leftHand.y + rightHand.y) / 2;
-
-            centerText =
-                `X=${centerX.toFixed(3)} / Y=${centerY.toFixed(3)}`;
-        }
-
-        element.textContent =
-            `【着手位置診断】\n` +
-            `着手フレーム：${target}\n` +
-            `跳び箱：${boxText}\n` +
-            `左手：${formatPoint(leftHand)}\n` +
-            `右手：${formatPoint(rightHand)}\n` +
-            `手の中心：${centerText}`;
-
-    } catch (error) {
-        element.textContent =
-            "着手位置診断エラー：" +
-            (error?.message || String(error));
     }
+
+    if (!Array.isArray(frames) || frames.length === 0) {
+        el.textContent = "着手位置診断：解析フレームがありません。";
+        return;
+    }
+
+    const contactFrame = Number(phase?.handContact);
+
+    if (!Number.isFinite(contactFrame)) {
+        el.textContent = "着手位置診断：着手フレームを取得できません。";
+        return;
+    }
+
+    // --------------------------------------------------------
+    // 着手フレーム付近の候補を作る
+    // --------------------------------------------------------
+
+    const nearby = frames
+        .map((frame, index) => ({
+            frame,
+            index,
+            distance: Math.abs(Number(frame.frame) - contactFrame)
+        }))
+        .filter(item =>
+            Number.isFinite(Number(item.frame.frame)) &&
+            item.distance <= 2
+        )
+        .sort((a, b) => a.distance - b.distance);
+
+    // --------------------------------------------------------
+    // 同一フレームに箱・左右の手首があるものだけ採用
+    // --------------------------------------------------------
+
+    let selected = null;
+
+    for (const item of nearby) {
+
+        const frame = item.frame;
+        const box = frame.vaultBox;
+
+        const left =
+            frame.leftWrist ||
+            frame.landmarks?.[15];
+
+        const right =
+            frame.rightWrist ||
+            frame.landmarks?.[16];
+
+        const validPoint = point =>
+            point &&
+            Number.isFinite(Number(point.x)) &&
+            Number.isFinite(Number(point.y));
+
+        if (
+            box &&
+            Number(box.width) > 0 &&
+            Number(box.height) > 0 &&
+            validPoint(left) &&
+            validPoint(right)
+        ) {
+
+            selected = {
+                frame,
+                box,
+                left,
+                right
+            };
+
+            break;
+        }
+    }
+
+    if (!selected) {
+
+        el.innerHTML = `
+            <strong>着手位置診断</strong><br>
+            選択着手フレーム：${contactFrame}<br>
+            着手フレーム前後2フレーム以内に、
+            跳び箱と左右両方の手首がそろったデータがありません。
+        `;
+
+        return;
+    }
+
+    const { frame, box, left, right } = selected;
+
+    // --------------------------------------------------------
+    // 同一フレームの相対座標
+    // --------------------------------------------------------
+
+    const leftRelative = {
+        x: (Number(left.x) - Number(box.x)) / Number(box.width),
+        y: (Number(left.y) - Number(box.y)) / Number(box.height)
+    };
+
+    const rightRelative = {
+        x: (Number(right.x) - Number(box.x)) / Number(box.width),
+        y: (Number(right.y) - Number(box.y)) / Number(box.height)
+    };
+
+    const centerRelative = {
+        x: (leftRelative.x + rightRelative.x) / 2,
+        y: (leftRelative.y + rightRelative.y) / 2
+    };
+
+    // --------------------------------------------------------
+    // 画像全体に対する手首間距離
+    // --------------------------------------------------------
+
+    const rawDistance = Math.sqrt(
+        Math.pow(Number(left.x) - Number(right.x), 2) +
+        Math.pow(Number(left.y) - Number(right.y), 2)
+    );
+
+    // --------------------------------------------------------
+    // 跳び箱の幅・高さを基準にした距離
+    // --------------------------------------------------------
+
+    const boxRelativeDistance = Math.sqrt(
+        Math.pow(leftRelative.x - rightRelative.x, 2) +
+        Math.pow(leftRelative.y - rightRelative.y, 2)
+    );
+
+    const format = value =>
+        Number.isFinite(value) ? value.toFixed(3) : "-";
+
+    // --------------------------------------------------------
+    // 診断表示
+    // --------------------------------------------------------
+
+    el.innerHTML = `
+
+        <strong>着手位置診断 Ver10.1</strong>
+
+        <hr>
+
+        選択された着手フレーム：
+        <strong>${contactFrame}</strong><br>
+
+        実際に診断に使用したフレーム：
+        <strong>${frame.frame}</strong><br>
+
+        動画時間：
+        ${format(Number(frame.time))} 秒
+
+        <hr>
+
+        <strong>跳び箱の位置（画像全体に対する割合）</strong><br>
+
+        X：${format(Number(box.x))}<br>
+        Y：${format(Number(box.y))}<br>
+        幅：${format(Number(box.width))}<br>
+        高さ：${format(Number(box.height))}
+
+        <hr>
+
+        <strong>左手首（跳び箱基準）</strong><br>
+
+        X：${format(leftRelative.x)}<br>
+        Y：${format(leftRelative.y)}
+
+        <br><br>
+
+        <strong>右手首（跳び箱基準）</strong><br>
+
+        X：${format(rightRelative.x)}<br>
+        Y：${format(rightRelative.y)}
+
+        <hr>
+
+        <strong>左右の手首の中心（跳び箱基準）</strong><br>
+
+        X：${format(centerRelative.x)}<br>
+        Y：${format(centerRelative.y)}
+
+        <hr>
+
+        <strong>左右の手首間距離</strong><br>
+
+        画像全体基準：${format(rawDistance)}<br>
+        跳び箱基準：${format(boxRelativeDistance)}
+
+        <hr>
+
+        <strong>診断結果</strong><br>
+
+        跳び箱・左手首・右手首：
+        同一フレームから取得<br>
+
+        左右の手首位置の差：
+        X=${format(Math.abs(leftRelative.x - rightRelative.x))}　
+        Y=${format(Math.abs(leftRelative.y - rightRelative.y))}
+
+    `;
 }
 
 
