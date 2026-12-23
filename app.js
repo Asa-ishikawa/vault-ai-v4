@@ -887,8 +887,14 @@ async function finishAnalysis(analysisId) {
             return;
         }
 
-        showPhaseInfo(phase);
-        showVaultDiagnostic(frames, phase);
+showPhaseInfo(phase);
+showVaultDiagnostic(frames, phase);
+
+// 着手位置 X/Y 座標診断
+if (typeof window.showHandCoordinateDiagnostic === "function") {
+    window.showHandCoordinateDiagnostic(frames, phase);
+}
+
 
         setStatus("Dスコアを計算しています...");
 
@@ -1987,3 +1993,106 @@ function showHandCoordinateDiagnostic(frames, phase) {
             title + "\n\n" + message;
     }
 }
+
+/* ============================================================
+   着手位置 X/Y 座標診断 Ver2
+   採点処理には影響しない
+============================================================ */
+
+window.showHandCoordinateDiagnostic = function(frames, phase) {
+
+    const panelId = "handCoordinateDiagnostic";
+
+    let panel = document.getElementById(panelId);
+
+    if (!panel) {
+        panel = document.createElement("div");
+        panel.id = panelId;
+
+        panel.style.cssText = `
+            display:block;
+            margin:15px 0;
+            padding:15px;
+            background:#eaf4ff;
+            border:3px solid #1976d2;
+            border-radius:8px;
+            color:#111;
+            font-size:15px;
+            line-height:1.8;
+            white-space:pre-wrap;
+        `;
+
+        document.body.appendChild(panel);
+    }
+
+    panel.style.display = "block";
+
+    if (!Array.isArray(frames) || !phase) {
+        panel.textContent = "着手位置診断：データがありません。";
+        return;
+    }
+
+    const selectedFrame = Number(phase.handContact);
+
+    const candidates = frames
+        .map((frame, index) => ({frame, index}))
+        .filter(item => {
+            const f = item.frame;
+
+            return (
+                f &&
+                f.vaultBox &&
+                f.leftHandPositionRelativeToVault &&
+                f.rightHandPositionRelativeToVault
+            );
+        });
+
+    if (candidates.length === 0) {
+        panel.textContent =
+            "着手位置診断：左右の手首と跳び箱の座標が揃ったフレームがありません。";
+        return;
+    }
+
+    candidates.sort((a, b) => {
+        const fa = Number(a.frame.frame ?? a.index);
+        const fb = Number(b.frame.frame ?? b.index);
+
+        return Math.abs(fa - selectedFrame) -
+               Math.abs(fb - selectedFrame);
+    });
+
+    const chosen = candidates[0];
+    const f = chosen.frame;
+
+    const left = f.leftHandPositionRelativeToVault;
+    const right = f.rightHandPositionRelativeToVault;
+
+    const lx = Number(left.x);
+    const ly = Number(left.y);
+    const rx = Number(right.x);
+    const ry = Number(right.y);
+
+    const centerX = (lx + rx) / 2;
+    const centerY = (ly + ry) / 2;
+
+    const distance = Math.sqrt(
+        Math.pow(lx - rx, 2) +
+        Math.pow(ly - ry, 2)
+    );
+
+    panel.textContent = [
+        "【着手位置 X/Y 座標診断】",
+        "",
+        "選択着手フレーム：" + selectedFrame,
+        "座標採用フレーム：" + Number(f.frame ?? chosen.index),
+        "",
+        "左手 X：" + lx.toFixed(3),
+        "左手 Y：" + ly.toFixed(3),
+        "右手 X：" + rx.toFixed(3),
+        "右手 Y：" + ry.toFixed(3),
+        "",
+        "手首中央 X：" + centerX.toFixed(3),
+        "手首中央 Y：" + centerY.toFixed(3),
+        "左右手首間距離：" + distance.toFixed(3)
+    ].join("\n");
+};
