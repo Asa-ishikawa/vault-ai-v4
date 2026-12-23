@@ -629,6 +629,8 @@ function showVaultDiagnostic(frames, phase) {
                 Number.isFinite(Number(b.height)) &&
                 Number(b.width) > 0 &&
                 Number(b.height) > 0;
+
+                showHandCoordinateDiagnostic(frames, phase);
         }
 
 function getWrist(frame, side) {
@@ -1846,3 +1848,142 @@ setAppDiagnostic(
 console.log(
     "跳び箱AI採点システム app.js Ver10.0 読み込み成功"
 );
+
+// ============================================================
+// 着手位置・X/Y座標診断
+// 選択された着手フレームに最も近い、
+// 左右両手と跳び箱の相対座標が揃ったフレームを表示する。
+// 採点処理には影響しない。
+// ============================================================
+
+function showHandCoordinateDiagnostic(frames, phase) {
+
+    if (!Array.isArray(frames) || !phase) return;
+
+    const selectedFrame = Number(phase.handContact);
+
+    if (!Number.isFinite(selectedFrame)) return;
+
+    const candidates = frames
+        .map((frame, index) => ({ frame, index }))
+        .filter(item => {
+
+            const f = item.frame;
+
+            if (!f || !f.vaultBox) return false;
+
+            const left = f.leftHandPositionRelativeToVault;
+            const right = f.rightHandPositionRelativeToVault;
+
+            if (!left || !right) return false;
+
+            return (
+                Number.isFinite(Number(left.x)) &&
+                Number.isFinite(Number(left.y)) &&
+                Number.isFinite(Number(right.x)) &&
+                Number.isFinite(Number(right.y))
+            );
+        });
+
+    if (candidates.length === 0) {
+        updateDiagnostic(
+            "着手位置X/Y診断",
+            "左右の手首と跳び箱の相対座標が揃ったフレームがありません。"
+        );
+        return;
+    }
+
+    candidates.sort((a, b) => {
+
+        const frameA = Number(
+            a.frame.frame ?? a.index
+        );
+
+        const frameB = Number(
+            b.frame.frame ?? b.index
+        );
+
+        return (
+            Math.abs(frameA - selectedFrame) -
+            Math.abs(frameB - selectedFrame)
+        );
+    });
+
+    const selected = candidates[0];
+    const data = selected.frame;
+
+    const left = data.leftHandPositionRelativeToVault;
+    const right = data.rightHandPositionRelativeToVault;
+
+    const centerX = (
+        Number(left.x) + Number(right.x)
+    ) / 2;
+
+    const centerY = (
+        Number(left.y) + Number(right.y)
+    ) / 2;
+
+    const distance = Math.sqrt(
+        Math.pow(Number(left.x) - Number(right.x), 2) +
+        Math.pow(Number(left.y) - Number(right.y), 2)
+    );
+
+    const actualFrame = Number(
+        data.frame ?? selected.index
+    );
+
+    updateDiagnostic(
+        "着手位置X/Y診断",
+        [
+            "選択着手フレーム：" + selectedFrame,
+            "座標採用フレーム：" + actualFrame,
+            "",
+            "左手 X：" + Number(left.x).toFixed(3),
+            "左手 Y：" + Number(left.y).toFixed(3),
+            "右手 X：" + Number(right.x).toFixed(3),
+            "右手 Y：" + Number(right.y).toFixed(3),
+            "",
+            "手首中央 X：" + centerX.toFixed(3),
+            "手首中央 Y：" + centerY.toFixed(3),
+            "左右手首間距離：" + distance.toFixed(3)
+        ].join("\n")
+    );
+
+    function updateDiagnostic(title, message) {
+
+        let panel = document.getElementById(
+            "handCoordinateDiagnostic"
+        );
+
+        if (!panel) {
+
+            panel = document.createElement("div");
+
+            panel.id = "handCoordinateDiagnostic";
+
+            panel.style.cssText = [
+                "margin:12px 0",
+                "padding:12px",
+                "border:2px solid #2196F3",
+                "border-radius:8px",
+                "background:#F4F9FF",
+                "color:#222",
+                "font-size:14px",
+                "line-height:1.7",
+                "white-space:pre-wrap"
+            ].join(";");
+
+            const base =
+                document.getElementById("vaultDiagnostic");
+
+            if (base && base.parentElement) {
+                base.parentElement.appendChild(panel);
+            } else {
+                document.body.appendChild(panel);
+            }
+        }
+
+        panel.textContent =
+            title + "\n\n" + message;
+    }
+}
