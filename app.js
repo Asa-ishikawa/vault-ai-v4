@@ -1881,6 +1881,19 @@ function showHandCoordinateDiagnostic(frames, phase) {
             const left = f.leftHandPositionRelativeToVault;
             const right = f.rightHandPositionRelativeToVault;
 
+            const box = f.vaultBox;
+
+const leftWrist = f.leftWrist;
+const rightWrist = f.rightWrist;
+
+const leftImageY = leftWrist
+    ? Number(leftWrist.y)
+    : null;
+
+const rightImageY = rightWrist
+    ? Number(rightWrist.y)
+    : null;
+
             if (!left || !right) return false;
 
             return (
@@ -2080,19 +2093,29 @@ window.showHandCoordinateDiagnostic = function(frames, phase) {
         Math.pow(ly - ry, 2)
     );
 
-    panel.textContent = [
-        "【着手位置 X/Y 座標診断】",
-        "",
-        "選択着手フレーム：" + selectedFrame,
-        "座標採用フレーム：" + Number(f.frame ?? chosen.index),
-        "",
-        "左手 X：" + lx.toFixed(3),
-        "左手 Y：" + ly.toFixed(3),
-        "右手 X：" + rx.toFixed(3),
-        "右手 Y：" + ry.toFixed(3),
-        "",
-        "手首中央 X：" + centerX.toFixed(3),
-        "手首中央 Y：" + centerY.toFixed(3),
-        "左右手首間距離：" + distance.toFixed(3)
-    ].join("\n");
+
+panel.textContent = [
+    "【着手位置 X/Y 座標診断】",
+    "",
+    "選択着手フレーム：" + selectedFrame,
+    "座標採用フレーム：" + Number(f.frame ?? chosen.index),
+    "",
+    "左手 X：" + lx.toFixed(3),
+    "左手 Y：" + ly.toFixed(3),
+    "右手 X：" + rx.toFixed(3),
+    "右手 Y：" + ry.toFixed(3),
+    "",
+    "手首中央 X：" + centerX.toFixed(3),
+    "手首中央 Y：" + centerY.toFixed(3),
+    "左右手首間距離：" + distance.toFixed(3),
+    "",
+    "【画像全体の座標】",
+    "左手首Y：" +
+        (leftImageY !== null ? leftImageY.toFixed(3) : "取得なし"),
+    "右手首Y：" +
+        (rightImageY !== null ? rightImageY.toFixed(3) : "取得なし"),
+    "天板Y：" + Number(box.y).toFixed(3),
+    "天板高さ：" + Number(box.height).toFixed(3)
+].join("\n");
+
 };
