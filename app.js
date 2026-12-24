@@ -1881,19 +1881,6 @@ function showHandCoordinateDiagnostic(frames, phase) {
             const left = f.leftHandPositionRelativeToVault;
             const right = f.rightHandPositionRelativeToVault;
 
-            const box = f.vaultBox;
-
-const leftWrist = f.leftWrist;
-const rightWrist = f.rightWrist;
-
-const leftImageY = leftWrist
-    ? Number(leftWrist.y)
-    : null;
-
-const rightImageY = rightWrist
-    ? Number(rightWrist.y)
-    : null;
-
             if (!left || !right) return false;
 
             return (
@@ -1913,14 +1900,8 @@ const rightImageY = rightWrist
     }
 
     candidates.sort((a, b) => {
-
-        const frameA = Number(
-            a.frame.frame ?? a.index
-        );
-
-        const frameB = Number(
-            b.frame.frame ?? b.index
-        );
+        const frameA = Number(a.frame.frame ?? a.index);
+        const frameB = Number(b.frame.frame ?? b.index);
 
         return (
             Math.abs(frameA - selectedFrame) -
@@ -1933,23 +1914,30 @@ const rightImageY = rightWrist
 
     const left = data.leftHandPositionRelativeToVault;
     const right = data.rightHandPositionRelativeToVault;
+    const box = data.vaultBox;
 
-    const centerX = (
-        Number(left.x) + Number(right.x)
-    ) / 2;
+    const leftWrist = data.leftWrist;
+    const rightWrist = data.rightWrist;
 
-    const centerY = (
-        Number(left.y) + Number(right.y)
-    ) / 2;
+    const leftImageY =
+        leftWrist && Number.isFinite(Number(leftWrist.y))
+            ? Number(leftWrist.y)
+            : null;
+
+    const rightImageY =
+        rightWrist && Number.isFinite(Number(rightWrist.y))
+            ? Number(rightWrist.y)
+            : null;
+
+    const centerX = (Number(left.x) + Number(right.x)) / 2;
+    const centerY = (Number(left.y) + Number(right.y)) / 2;
 
     const distance = Math.sqrt(
         Math.pow(Number(left.x) - Number(right.x), 2) +
         Math.pow(Number(left.y) - Number(right.y), 2)
     );
 
-    const actualFrame = Number(
-        data.frame ?? selected.index
-    );
+    const actualFrame = Number(data.frame ?? selected.index);
 
     updateDiagnostic(
         "着手位置X/Y診断",
@@ -1957,6 +1945,7 @@ const rightImageY = rightWrist
             "選択着手フレーム：" + selectedFrame,
             "座標採用フレーム：" + actualFrame,
             "",
+            "【天板に対する相対座標】",
             "左手 X：" + Number(left.x).toFixed(3),
             "左手 Y：" + Number(left.y).toFixed(3),
             "右手 X：" + Number(right.x).toFixed(3),
@@ -1964,7 +1953,15 @@ const rightImageY = rightWrist
             "",
             "手首中央 X：" + centerX.toFixed(3),
             "手首中央 Y：" + centerY.toFixed(3),
-            "左右手首間距離：" + distance.toFixed(3)
+            "左右手首間距離：" + distance.toFixed(3),
+            "",
+            "【画像全体の座標】",
+            "左手首Y：" +
+                (leftImageY !== null ? leftImageY.toFixed(3) : "取得なし"),
+            "右手首Y：" +
+                (rightImageY !== null ? rightImageY.toFixed(3) : "取得なし"),
+            "天板Y：" + Number(box.y).toFixed(3),
+            "天板高さ：" + Number(box.height).toFixed(3)
         ].join("\n")
     );
 
@@ -2002,8 +1999,7 @@ const rightImageY = rightWrist
             }
         }
 
-        panel.textContent =
-            title + "\n\n" + message;
+        panel.textContent = title + "\n\n" + message;
     }
 }
 
