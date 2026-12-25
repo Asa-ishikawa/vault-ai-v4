@@ -3178,10 +3178,7 @@ function getHipCenter(frame) {
 
 
 // ============================================================
-// 着手実測値
-//
-// 「手と跳び箱の位置関係」を既存データから取得。
-// phase.js側に measured がある場合は優先。
+// 着手位置の実測値を取得
 // ============================================================
 
 function getHandMeasuredValue(frame) {
@@ -3190,17 +3187,21 @@ function getHandMeasuredValue(frame) {
         return NaN;
     }
 
-    // ========================================
-    // pose.js Ver6.6で計算した
-    // 「手と跳び箱の距離」を最優先
-    // ========================================
-
     const values = [
         frame.handMeasured,
         frame.handBoxDistance
     ];
 
     for (let i = 0; i < values.length; i++) {
+
+        // null・undefined・空文字は無効値として扱う
+        if (
+            values[i] === null ||
+            values[i] === undefined ||
+            values[i] === ""
+        ) {
+            continue;
+        }
 
         const value = Number(values[i]);
 
@@ -3209,15 +3210,8 @@ function getHandMeasuredValue(frame) {
         }
     }
 
-    // ========================================
-    // 跳び箱情報が取得できなかった場合
-    // 古い測定値には戻らない
-    // ========================================
-
     return NaN;
 }
-
-
 // ============================================================
 // 着地差
 // ============================================================
