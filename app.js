@@ -2096,6 +2096,9 @@ const rightImageY =
         ? Number(rightWrist.y)
         : null;
 
+const leftImageXCheck = JSON.stringify(leftWrist);
+const rightImageXCheck = JSON.stringify(rightWrist);
+
 const lx = Number(left.x);
 const ly = Number(left.y);
 const rx = Number(right.x);
