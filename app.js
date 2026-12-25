@@ -2080,6 +2080,12 @@ const box = f.vaultBox;
 const leftWrist = f.leftWrist;
 const rightWrist = f.rightWrist;
 
+const leftImageX =
+    leftWrist ? Number(leftWrist.x) : null;
+
+const rightImageX =
+    rightWrist ? Number(rightWrist.x) : null;
+
 const leftImageY =
     leftWrist && Number.isFinite(Number(leftWrist.y))
         ? Number(leftWrist.y)
@@ -2119,13 +2125,19 @@ panel.textContent = [
     "手首中央 Y：" + centerY.toFixed(3),
     "左右手首間距離：" + distance.toFixed(3),
     "",
-    "【画像全体の座標】",
-    "左手首Y：" +
-        (leftImageY !== null ? leftImageY.toFixed(3) : "取得なし"),
-    "右手首Y：" +
-        (rightImageY !== null ? rightImageY.toFixed(3) : "取得なし"),
-    "天板Y：" + Number(box.y).toFixed(3),
-    "天板高さ：" + Number(box.height).toFixed(3)
+   
+"【画像全体の座標】",
+"左手首X：" +
+    (leftImageX !== null ? leftImageX.toFixed(3) : "取得なし"),
+"右手首X：" +
+    (rightImageX !== null ? rightImageX.toFixed(3) : "取得なし"),
+"左手首Y：" +
+    (leftImageY !== null ? leftImageY.toFixed(3) : "取得なし"),
+"右手首Y：" +
+    (rightImageY !== null ? rightImageY.toFixed(3) : "取得なし"),
+"天板Y：" + Number(box.y).toFixed(3),
+"天板高さ：" + Number(box.height).toFixed(3)
+
 ].join("\n");
 
 };
