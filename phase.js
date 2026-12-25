@@ -134,23 +134,41 @@ function distance(a, b) {
 
 // ============================================================
 // 着手位置実測値
+// pose.jsで計算した「手首と跳び箱の距離」を取得
 // ============================================================
 
-function calculateHandHipValue(frame) {
+function calculateHandBoxMeasuredValue(frame) {
 
-    const hip = getHipCenter(frame);
-    const wrist = getWristCenter(frame);
-
-    if (!hip || !wrist) {
-        return null;
+    if (!frame) {
+        return NaN;
     }
 
-    return distance(
-        hip,
-        wrist
-    );
-}
+    const values = [
+        frame.handMeasured,
+        frame.handBoxDistance
+    ];
 
+    for (let i = 0; i < values.length; i++) {
+
+        const raw = values[i];
+
+        if (
+            raw === null ||
+            raw === undefined ||
+            raw === ""
+        ) {
+            continue;
+        }
+
+        const value = Number(raw);
+
+        if (Number.isFinite(value)) {
+            return Math.abs(value);
+        }
+    }
+
+    return NaN;
+}
 
 // ============================================================
 // 差分
@@ -214,10 +232,10 @@ function buildMotionData(frames) {
             ankleY:
                 ankle ? ankle.y : null,
 
-            handHip:
-                calculateHandHipValue(
-                    frames[i]
-                )
+           handMeasured:
+    calculateHandBoxMeasuredValue(
+        frames[i]
+    )
 
         });
 
@@ -518,10 +536,8 @@ function findHandCandidates(
                 frame: i,
 
                 score: score,
-
-                measured:
-                    current.handHip,
-
+measured:
+    current.handMeasured,
                 handBefore:
                     handBefore,
 
@@ -1736,13 +1752,12 @@ function detectPhases(frames) {
                 )
             );
 
-
-        const fallbackMeasured =
-            calculateHandHipValue(
-                frames[
-                    fallbackFrame
-                ]
-            );
+const fallbackMeasured =
+    calculateHandBoxMeasuredValue(
+        frames[
+            fallbackFrame
+        ]
+    );
 
 
         const highest =
