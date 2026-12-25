@@ -2138,9 +2138,10 @@ panel.textContent = [
     (leftImageY !== null ? leftImageY.toFixed(3) : "取得なし"),
 "右手首Y：" +
     (rightImageY !== null ? rightImageY.toFixed(3) : "取得なし"),
+"天板X：" + Number(box.x).toFixed(3),
 "天板Y：" + Number(box.y).toFixed(3),
+"天板幅：" + Number(box.width).toFixed(3),
 "天板高さ：" + Number(box.height).toFixed(3)
-
 ].join("\n");
 
 };
