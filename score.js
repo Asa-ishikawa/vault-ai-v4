@@ -4119,7 +4119,7 @@ function evaluateHandPlacement(frame, pointsOverride) {
     }
 
     // 従来の採点基準を維持
-    const TARGET_MIN = 0.70;
+    const TARGET_MIN = 0.68;
     const TARGET_MAX = 0.90;
 
     const OUTER_MIN = 0.60;
