@@ -2112,6 +2112,7 @@ const distance = Math.sqrt(
     Math.pow(ly - ry, 2)
 );
 
+panel.textContent = "診断関数Ver2・天板X=" + box.x + "・天板幅=" + box.width;
 
 panel.textContent = [
     "【着手位置 X/Y 座標診断】",
