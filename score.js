@@ -4168,10 +4168,10 @@ function evaluateHandPlacement(frame, pointsOverride) {
     const x = (leftX + rightX) / 2;
     const y = (leftY + rightY) / 2;
 
-    const wristDistance = Math.sqrt(
-        Math.pow(leftX - rightX, 2) +
-        Math.pow(leftY - rightY, 2)
-    );
+    // 左右の手首の横方向の距離
+const wristDistance = Math.abs(
+    leftX - rightX
+);
 
     text +=
         ` 左手X=${leftX.toFixed(3)}` +
