@@ -2070,24 +2070,38 @@ window.showHandCoordinateDiagnostic = function(frames, phase) {
                Math.abs(fb - selectedFrame);
     });
 
-    const chosen = candidates[0];
-    const f = chosen.frame;
+const chosen = candidates[0];
+const f = chosen.frame;
 
-    const left = f.leftHandPositionRelativeToVault;
-    const right = f.rightHandPositionRelativeToVault;
+const left = f.leftHandPositionRelativeToVault;
+const right = f.rightHandPositionRelativeToVault;
+const box = f.vaultBox;
 
-    const lx = Number(left.x);
-    const ly = Number(left.y);
-    const rx = Number(right.x);
-    const ry = Number(right.y);
+const leftWrist = f.leftWrist;
+const rightWrist = f.rightWrist;
 
-    const centerX = (lx + rx) / 2;
-    const centerY = (ly + ry) / 2;
+const leftImageY =
+    leftWrist && Number.isFinite(Number(leftWrist.y))
+        ? Number(leftWrist.y)
+        : null;
 
-    const distance = Math.sqrt(
-        Math.pow(lx - rx, 2) +
-        Math.pow(ly - ry, 2)
-    );
+const rightImageY =
+    rightWrist && Number.isFinite(Number(rightWrist.y))
+        ? Number(rightWrist.y)
+        : null;
+
+const lx = Number(left.x);
+const ly = Number(left.y);
+const rx = Number(right.x);
+const ry = Number(right.y);
+
+const centerX = (lx + rx) / 2;
+const centerY = (ly + ry) / 2;
+
+const distance = Math.sqrt(
+    Math.pow(lx - rx, 2) +
+    Math.pow(ly - ry, 2)
+);
 
 
 panel.textContent = [
