@@ -598,7 +598,7 @@ function showVaultDiagnostic(frames, phase) {
         return;
     }
 
-    // 既存の着手位置診断を実行
+    // 既存の着手位置診断
     if (
         typeof window.showHandCoordinateDiagnostic ===
         "function"
@@ -612,7 +612,6 @@ function showVaultDiagnostic(frames, phase) {
             "着手位置診断関数が読み込まれていません。";
     }
 
-    // 着手候補フレームを取得
     const candidates =
         phase && Array.isArray(phase.handCandidates)
             ? phase.handCandidates
@@ -775,8 +774,8 @@ function showVaultDiagnostic(frames, phase) {
                 "本体の縦方向比率：" +
                 Number(body.verticalHeightRatio).toFixed(3)
             );
-        }
-    }
+
+            // 検出範囲の診断情報
             if (body.scanArea) {
                 lines.push("--- 検出範囲 ---");
 
@@ -804,10 +803,13 @@ function showVaultDiagnostic(frames, phase) {
                     body.brown
                 );
             }
-    // 既存の着手位置診断の後ろに追加
+        }
+    }
+
     element.textContent +=
         "\n" + lines.join("\n");
 }
+
 
 function getWrist(frame, side) {
     // MediaPipeの骨格座標に統一する
@@ -994,10 +996,6 @@ async function finishAnalysis(analysisId) {
 showPhaseInfo(phase);
 showVaultDiagnostic(frames, phase);
 
-// 着手位置 X/Y 座標診断
-if (typeof window.showHandCoordinateDiagnostic === "function") {
-    window.showHandCoordinateDiagnostic(frames, phase);
-}
 
 
         setStatus("Dスコアを計算しています...");
