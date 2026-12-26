@@ -1,7 +1,7 @@
 
 /* =========================================================
    跳び箱AI採点システム
-   vaultDetector.js Ver8.2
+   vaultDetector.js Ver8.3
 
    ロイター板・床面の誤検出を減らす修正版
 
@@ -379,6 +379,7 @@
             centerOffsetRatio <= 0.35 &&
             verticalHeightRatio >= 0.10;
 
+       
         return {
             sampled,
             brown,
@@ -393,9 +394,19 @@
             centerOffsetRatio,
             verticalBrownHeight,
             verticalHeightRatio,
-            valid
+            valid,
+
+            // 検出範囲の診断情報
+            scanArea: {
+                x1,
+                x2,
+                y1,
+                y2,
+                width: x2 - x1,
+                height: y2 - y1
+            }
         };
-    }
+}
 
  
 // ============================================================
@@ -538,6 +549,10 @@ function detectVaultBox(source) {
                 height: component.height,
                 aspect: component.aspect,
                 density: component.density,
+
+                sampled: body.sampled,
+                brown: body.brown,
+                scanArea: body.scanArea,
 
                 ratio: body.ratio,
                 rowsWithBrown: body.rowsWithBrown,

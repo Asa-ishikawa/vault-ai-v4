@@ -777,7 +777,33 @@ function showVaultDiagnostic(frames, phase) {
             );
         }
     }
+            if (body.scanArea) {
+                lines.push("--- 検出範囲 ---");
 
+                lines.push(
+                    "調査範囲X：" +
+                    body.scanArea.x1 +
+                    " ～ " +
+                    body.scanArea.x2
+                );
+
+                lines.push(
+                    "調査範囲Y：" +
+                    body.scanArea.y1 +
+                    " ～ " +
+                    body.scanArea.y2
+                );
+
+                lines.push(
+                    "調査ピクセル数：" +
+                    body.sampled
+                );
+
+                lines.push(
+                    "茶色ピクセル数：" +
+                    body.brown
+                );
+            }
     // 既存の着手位置診断の後ろに追加
     element.textContent +=
         "\n" + lines.join("\n");
