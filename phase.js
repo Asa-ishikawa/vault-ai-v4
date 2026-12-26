@@ -1698,6 +1698,35 @@ function detectPhases(frames) {
             frames
         );
 
+// ========================================================
+// 着手位置の実測値が渡されているか診断
+// ========================================================
+
+const validHandMeasuredCount =
+    motion.filter(
+        frame =>
+            Number.isFinite(frame.handMeasured)
+    ).length;
+
+const handMeasuredSamples =
+    frames.slice(0, 5).map((frame, index) => ({
+        frame: index,
+        handMeasured: frame.handMeasured,
+        handBoxDistance: frame.handBoxDistance
+    }));
+
+console.log(
+    "実測値取得可能フレーム数：",
+    validHandMeasuredCount,
+    "/",
+    motion.length
+);
+
+console.log(
+    "実測値の先頭5フレーム：",
+    handMeasuredSamples
+);
+
 
     // ========================================================
     // 踏切
