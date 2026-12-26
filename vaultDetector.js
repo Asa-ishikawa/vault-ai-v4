@@ -526,6 +526,20 @@ function detectVaultBox(source) {
 
         diagnostics.shapeCandidates++;
 
+// 天板候補の座標を診断用に記録
+if (!diagnostics.componentDetails) {
+    diagnostics.componentDetails = [];
+}
+
+diagnostics.componentDetails.push({
+    x: component.x,
+    y: component.y,
+    width: component.width,
+    height: component.height,
+    aspect: component.aspect,
+    density: component.density
+});
+
         // 天板直下の木製本体を確認
         const body = checkBrownBody(
             imageData,
