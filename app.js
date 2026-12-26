@@ -686,6 +686,21 @@ function showVaultDiagnostic(frames, phase) {
             diagnostics.whiteComponents
         );
 
+        lines.push("");
+lines.push("--- 天板候補の座標一覧 ---");
+
+(diagnostics.componentDetails || []).forEach((c, i) => {
+    lines.push(
+        "候補" + (i + 1) +
+        "：X=" + c.x +
+        " Y=" + c.y +
+        " 幅=" + c.width +
+        " 高さ=" + c.height +
+        " 形状=" + c.aspect.toFixed(2) +
+        " 密度=" + c.density.toFixed(2)
+    );
+});
+
         lines.push(
             "画像端で除外：" +
             diagnostics.edgeRejected
