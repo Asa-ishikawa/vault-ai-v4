@@ -235,7 +235,15 @@ function buildMotionData(frames) {
            handMeasured:
     calculateHandBoxMeasuredValue(
         frames[i]
-    )
+    ),
+
+handBoxDistance:
+    calculateHandBoxMeasuredValue(
+        frames[i]
+    ),
+
+sourceFrame:
+    i
 
         });
 
