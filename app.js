@@ -586,53 +586,24 @@ if (detectBtn) {
 // ③ 相対座標と画像全体の距離を分けて表示
 // ④ 別フレームの情報を混ぜない
 // ============================================================
+// ============================================================
+// 着手位置診断
+// 座標診断の処理を一つに統一する
+// ============================================================
 
 function showVaultDiagnostic(frames, phase) {
+    if (typeof window.showHandCoordinateDiagnostic === "function") {
+        window.showHandCoordinateDiagnostic(frames, phase);
+        return;
+    }
+
     const element = document.getElementById("vaultDiagnostic");
-    if (!element) return;
 
-    try {
-        element.textContent = "着手位置診断を実行しています...";
-
-        if (!Array.isArray(frames) || frames.length === 0) {
-            element.textContent = "骨格データがありません。";
-            return;
-        }
-
-        const target = Number(phase?.handContact);
-
-        if (!Number.isFinite(target)) {
-            element.textContent = "着手フレームを取得できません。";
-            return;
-        }
-
-        const baseIndex = frames.findIndex(
-            frame => Number(frame?.frame) === target
-        );
-
-        const centerIndex =
-            baseIndex >= 0
-                ? baseIndex
-                : Math.max(0, Math.min(frames.length - 1, Math.floor(target)));
-
-        function validPoint(p) {
-            return p &&
-                Number.isFinite(Number(p.x)) &&
-                Number.isFinite(Number(p.y));
-        }
-
-        function validBox(b) {
-            return b &&
-                Number.isFinite(Number(b.x)) &&
-                Number.isFinite(Number(b.y)) &&
-                Number.isFinite(Number(b.width)) &&
-                Number.isFinite(Number(b.height)) &&
-                Number(b.width) > 0 &&
-                Number(b.height) > 0;
-
-                showHandCoordinateDiagnostic(frames, phase);
-        }
-
+    if (element) {
+        element.textContent =
+            "着手位置診断関数が読み込まれていません。";
+    }
+}
 function getWrist(frame, side) {
     // MediaPipeの骨格座標に統一する
     // 左手首：15、右手首：16
@@ -655,78 +626,6 @@ function getWrist(frame, side) {
     };
 }
 
-
-        // 同一フレーム内の箱と左右手首だけを採用
-        let selected = null;
-
-        const nearby = [];
-
-        for (let offset = -2; offset <= 2; offset++) {
-            const index = centerIndex + offset;
-
-            if (index < 0 || index >= frames.length) continue;
-
-            const frame = frames[index];
-            const box = frame?.vaultBox;
-            const left = getWrist(frame, "left");
-            const right = getWrist(frame, "right");
-
-            if (!validBox(box) || !left || !right) continue;
-
-            selected = { frame, box, left, right, index };
-            break;
-        }
-
-        if (!selected) {
-            element.textContent =
-                "着手付近で跳び箱と左右両方の手首を同時に取得できません。";
-            return;
-        }
-
-        const { frame, box, left, right, index } = selected;
-
-        function relativePosition(wrist) {
-            return {
-                x: (Number(wrist.x) - Number(box.x)) /
-                    Number(box.width),
-                y: (Number(wrist.y) - Number(box.y)) /
-                    Number(box.height)
-            };
-        }
-
-        const L = relativePosition(left);
-        const R = relativePosition(right);
-
-        const centerX = (L.x + R.x) / 2;
-        const centerY = (L.y + R.y) / 2;
-
-        const dx = L.x - R.x;
-        const dy = L.y - R.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        element.textContent =
-            `【着手位置・2方向診断】\n` +
-            `選択着手フレーム：${target}\n` +
-            `実測採用フレーム：${frame.frame ?? index}\n\n` +
-            `■ 左手\n` +
-            `X：${L.x.toFixed(3)}\n` +
-            `Y：${L.y.toFixed(3)}\n\n` +
-            `■ 右手\n` +
-            `X：${R.x.toFixed(3)}\n` +
-            `Y：${R.y.toFixed(3)}\n\n` +
-            `■ 両手の中心\n` +
-            `X：${centerX.toFixed(3)}\n` +
-            `Y：${centerY.toFixed(3)}\n\n` +
-            `■ 左右の手の距離\n` +
-            `${distance.toFixed(3)}\n\n` +
-            `※Xは左右方向、Yは奥・手前方向の位置を示します。\n` +
-            `※座標の向きは画面上の座標系に従います。`;
-    } catch (error) {
-        element.textContent =
-            "着手位置診断エラー：" +
-            (error?.message || String(error));
-    }
-}
 
 // ============================================================
 // 解析終了
@@ -2003,10 +1902,12 @@ function showHandCoordinateDiagnostic(frames, phase) {
     }
 }
 
-/* ============================================================
-   着手位置 X/Y 座標診断 Ver2
-   採点処理には影響しない
-============================================================ */
+// ============================================================
+// 着手位置 X/Y 座標診断 Ver3
+// ・左右の手首と跳び箱が揃ったフレームを抽出
+// ・選択着手フレームに最も近いフレームを採用
+// ・実測値も同じフレームから取得
+// ============================================================
 
 window.showHandCoordinateDiagnostic = function(frames, phase) {
 
@@ -2043,106 +1944,180 @@ window.showHandCoordinateDiagnostic = function(frames, phase) {
 
     const selectedFrame = Number(phase.handContact);
 
+    if (!Number.isFinite(selectedFrame)) {
+        panel.textContent = "着手フレームを取得できません。";
+        return;
+    }
+
+    // --------------------------------------------------------
+    // 有効な座標が揃ったフレームだけを候補にする
+    // --------------------------------------------------------
+
     const candidates = frames
-        .map((frame, index) => ({frame, index}))
+        .map((frame, index) => ({ frame, index }))
         .filter(item => {
+
             const f = item.frame;
 
+            if (!f || !f.vaultBox) return false;
+
+            const box = f.vaultBox;
+            const left = f.leftHandPositionRelativeToVault;
+            const right = f.rightHandPositionRelativeToVault;
+
+            if (
+                !Number.isFinite(Number(box.x)) ||
+                !Number.isFinite(Number(box.y)) ||
+                !Number.isFinite(Number(box.width)) ||
+                !Number.isFinite(Number(box.height)) ||
+                Number(box.width) <= 0 ||
+                Number(box.height) <= 0
+            ) {
+                return false;
+            }
+
+            if (!left || !right) return false;
+
             return (
-                f &&
-                f.vaultBox &&
-                f.leftHandPositionRelativeToVault &&
-                f.rightHandPositionRelativeToVault
+                Number.isFinite(Number(left.x)) &&
+                Number.isFinite(Number(left.y)) &&
+                Number.isFinite(Number(right.x)) &&
+                Number.isFinite(Number(right.y))
             );
         });
 
     if (candidates.length === 0) {
         panel.textContent =
-            "着手位置診断：左右の手首と跳び箱の座標が揃ったフレームがありません。";
+            "左右の手首と跳び箱の相対座標が揃ったフレームがありません。";
         return;
     }
 
-    candidates.sort((a, b) => {
-        const fa = Number(a.frame.frame ?? a.index);
-        const fb = Number(b.frame.frame ?? b.index);
+    // --------------------------------------------------------
+    // 選択着手フレームとの距離が最も小さい候補を採用
+    // --------------------------------------------------------
 
-        return Math.abs(fa - selectedFrame) -
-               Math.abs(fb - selectedFrame);
+    candidates.sort((a, b) => {
+
+        const frameA = Number(a.frame.frame ?? a.index);
+        const frameB = Number(b.frame.frame ?? b.index);
+
+        const distanceA = Math.abs(frameA - selectedFrame);
+        const distanceB = Math.abs(frameB - selectedFrame);
+
+        if (distanceA !== distanceB) {
+            return distanceA - distanceB;
+        }
+
+        // 距離が同じ場合は、選択フレーム以降を優先
+        const afterA = frameA >= selectedFrame ? 0 : 1;
+        const afterB = frameB >= selectedFrame ? 0 : 1;
+
+        return afterA - afterB;
     });
 
-const chosen = candidates[0];
-const f = chosen.frame;
+    const chosen = candidates[0];
+    const f = chosen.frame;
 
-const left = f.leftHandPositionRelativeToVault;
-const right = f.rightHandPositionRelativeToVault;
-const box = f.vaultBox;
+    const left = f.leftHandPositionRelativeToVault;
+    const right = f.rightHandPositionRelativeToVault;
+    const box = f.vaultBox;
 
-const leftWrist = f.leftWrist;
-const rightWrist = f.rightWrist;
+    const lx = Number(left.x);
+    const ly = Number(left.y);
+    const rx = Number(right.x);
+    const ry = Number(right.y);
 
-const leftImageX =
-    leftWrist ? Number(leftWrist.x) : null;
+    const centerX = (lx + rx) / 2;
+    const centerY = (ly + ry) / 2;
 
-const rightImageX =
-    rightWrist ? Number(rightWrist.x) : null;
+    const distance = Math.sqrt(
+        Math.pow(lx - rx, 2) +
+        Math.pow(ly - ry, 2)
+    );
 
-const leftImageY =
-    leftWrist && Number.isFinite(Number(leftWrist.y))
-        ? Number(leftWrist.y)
-        : null;
+    const actualFrame = Number(f.frame ?? chosen.index);
 
-const rightImageY =
-    rightWrist && Number.isFinite(Number(rightWrist.y))
-        ? Number(rightWrist.y)
-        : null;
+    // --------------------------------------------------------
+    // 同じフレームの実測値を取得
+    // --------------------------------------------------------
 
-const leftImageXCheck = JSON.stringify(leftWrist);
-const rightImageXCheck = JSON.stringify(rightWrist);
+    let measured = null;
 
-const lx = Number(left.x);
-const ly = Number(left.y);
-const rx = Number(right.x);
-const ry = Number(right.y);
+    const measuredValues = [
+        f.handMeasured,
+        f.handBoxDistance
+    ];
 
-const centerX = (lx + rx) / 2;
-const centerY = (ly + ry) / 2;
+    for (const value of measuredValues) {
 
-const distance = Math.sqrt(
-    Math.pow(lx - rx, 2) +
-    Math.pow(ly - ry, 2)
-);
+        if (
+            value === null ||
+            value === undefined ||
+            value === ""
+        ) {
+            continue;
+        }
 
-panel.textContent = "診断関数Ver2・天板X=" + box.x + "・天板幅=" + box.width;
+        const number = Number(value);
 
-panel.textContent = [
-    "【着手位置 X/Y 座標診断】",
-    "",
-    "選択着手フレーム：" + selectedFrame,
-    "座標採用フレーム：" + Number(f.frame ?? chosen.index),
-    "",
-    "左手 X：" + lx.toFixed(3),
-    "左手 Y：" + ly.toFixed(3),
-    "右手 X：" + rx.toFixed(3),
-    "右手 Y：" + ry.toFixed(3),
-    "",
-    "手首中央 X：" + centerX.toFixed(3),
-    "手首中央 Y：" + centerY.toFixed(3),
-    "左右手首間距離：" + distance.toFixed(3),
-    "",
-   
-"【画像全体の座標】",
-"左手首X：" +
-    (leftImageX !== null ? leftImageX.toFixed(3) : "取得なし"),
-"右手首X：" +
-    (rightImageX !== null ? rightImageX.toFixed(3) : "取得なし"),
-"左手首Y：" +
-    (leftImageY !== null ? leftImageY.toFixed(3) : "取得なし"),
-"右手首Y：" +
-    (rightImageY !== null ? rightImageY.toFixed(3) : "取得なし"),
-"天板X：" + Number(box.x).toFixed(3),
-"天板Y：" + Number(box.y).toFixed(3),
-"天板幅：" + Number(box.width).toFixed(3),
-"天板高さ：" + Number(box.height).toFixed(3)
-].join("\n");
+        if (Number.isFinite(number)) {
+            measured = Math.abs(number);
+            break;
+        }
+    }
 
+    // --------------------------------------------------------
+    // 画像全体の座標
+    // --------------------------------------------------------
+
+    const leftWrist = f.leftWrist;
+    const rightWrist = f.rightWrist;
+
+    const imageValue = (point, key) => {
+        if (
+            !point ||
+            !Number.isFinite(Number(point[key]))
+        ) {
+            return "取得なし";
+        }
+
+        return Number(point[key]).toFixed(3);
+    };
+
+    panel.textContent = [
+        "【着手位置・2方向診断 Ver3】",
+        "",
+        "選択着手フレーム：" + selectedFrame,
+        "実測採用フレーム：" + actualFrame,
+        "",
+        "【天板に対する相対座標】",
+        "左手 X：" + lx.toFixed(3),
+        "左手 Y：" + ly.toFixed(3),
+        "右手 X：" + rx.toFixed(3),
+        "右手 Y：" + ry.toFixed(3),
+        "",
+        "手首中央 X：" + centerX.toFixed(3),
+        "手首中央 Y：" + centerY.toFixed(3),
+        "左右手首間距離：" + distance.toFixed(3),
+        "",
+        "【実測値】",
+        "採用フレームの実測値：" +
+            (measured === null ? "取得なし" : measured.toFixed(3)),
+        "phase実測値：" +
+            (
+                Number.isFinite(Number(phase.handMeasured))
+                    ? Number(phase.handMeasured).toFixed(3)
+                    : "NaN／取得なし"
+            ),
+        "",
+        "【画像全体の座標】",
+        "左手首X：" + imageValue(leftWrist, "x"),
+        "右手首X：" + imageValue(rightWrist, "x"),
+        "左手首Y：" + imageValue(leftWrist, "y"),
+        "右手首Y：" + imageValue(rightWrist, "y"),
+        "天板X：" + Number(box.x).toFixed(3),
+        "天板Y：" + Number(box.y).toFixed(3),
+        "天板幅：" + Number(box.width).toFixed(3),
+        "天板高さ：" + Number(box.height).toFixed(3)
+    ].join("\n");
 };
