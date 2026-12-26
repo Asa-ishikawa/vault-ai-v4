@@ -1061,7 +1061,10 @@ showVaultDiagnostic(frames, phase);
     } catch (error) {
         console.error("解析終了エラー:", error);
 
-        setStatus("解析終了エラー：" + error.message);
+       setStatus(
+    "解析終了エラー：" +
+    (error.stack || error.message)
+);
 
         setAppDiagnostic(
             "解析終了エラー：" + error.message,
