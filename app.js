@@ -592,18 +592,197 @@ if (detectBtn) {
 // ============================================================
 
 function showVaultDiagnostic(frames, phase) {
-    if (typeof window.showHandCoordinateDiagnostic === "function") {
-        window.showHandCoordinateDiagnostic(frames, phase);
+    const element = document.getElementById("vaultDiagnostic");
+
+    if (!element) {
         return;
     }
 
-    const element = document.getElementById("vaultDiagnostic");
-
-    if (element) {
+    // 既存の着手位置診断を実行
+    if (
+        typeof window.showHandCoordinateDiagnostic ===
+        "function"
+    ) {
+        window.showHandCoordinateDiagnostic(
+            frames,
+            phase
+        );
+    } else {
         element.textContent =
             "着手位置診断関数が読み込まれていません。";
     }
+
+    // 着手候補フレームを取得
+    const candidates =
+        phase && Array.isArray(phase.handCandidates)
+            ? phase.handCandidates
+            : [];
+
+    const frameIndexes = [
+        ...new Set(
+            candidates
+                .map(candidate => Number(candidate.frame))
+                .filter(index =>
+                    Number.isInteger(index) &&
+                    index >= 0 &&
+                    index < frames.length
+                )
+        )
+    ].sort((a, b) => a - b);
+
+    const lines = [];
+
+    lines.push("");
+    lines.push("================================");
+    lines.push("【跳び箱検出診断 Ver8.3】");
+    lines.push("================================");
+
+    lines.push(
+        "診断対象フレーム数：" +
+        frameIndexes.length
+    );
+
+    for (const index of frameIndexes) {
+        const frame = frames[index];
+
+        if (!frame) {
+            continue;
+        }
+
+        const diagnostics =
+            frame.vaultBoxDiagnostics ||
+            frame.vaultBox?.diagnostics ||
+            null;
+
+        const detected =
+            frame.vaultBoxDetected !== undefined
+                ? frame.vaultBoxDetected
+                : !!frame.vaultBox;
+
+        lines.push("");
+        lines.push("【" + index + "フレーム】");
+
+        lines.push(
+            "跳び箱検出：" +
+            (detected ? "成功" : "失敗")
+        );
+
+        lines.push(
+            "検出メッセージ：" +
+            (
+                frame.vaultBoxMessage ||
+                (detected ? "検出成功" : "検出結果なし")
+            )
+        );
+
+        if (!diagnostics) {
+            lines.push(
+                "詳細診断：取得できていません"
+            );
+            continue;
+        }
+
+        lines.push(
+            "白色領域数：" +
+            diagnostics.whiteComponents
+        );
+
+        lines.push(
+            "画像端で除外：" +
+            diagnostics.edgeRejected
+        );
+
+        lines.push(
+            "形状で除外：" +
+            diagnostics.shapeRejected
+        );
+
+        lines.push(
+            "大きさで除外：" +
+            diagnostics.sizeRejected
+        );
+
+        lines.push(
+            "位置で除外：" +
+            diagnostics.centerRejected
+        );
+
+        lines.push(
+            "密度で除外：" +
+            diagnostics.densityRejected
+        );
+
+        lines.push(
+            "木製本体の確認数：" +
+            diagnostics.bodyChecked
+        );
+
+        lines.push(
+            "木製本体の条件不成立：" +
+            diagnostics.bodyRejected
+        );
+
+        lines.push(
+            "最終候補数：" +
+            diagnostics.finalCandidates
+        );
+
+        lines.push(
+            "判定理由：" +
+            (
+                diagnostics.failureReason ||
+                "理由なし"
+            )
+        );
+
+        // 最も有力だった木製本体の詳細
+        const body = diagnostics.bestBody;
+
+        if (body) {
+            lines.push("--- 木製本体の詳細 ---");
+
+            lines.push(
+                "茶色領域比率：" +
+                Number(body.ratio).toFixed(3)
+            );
+
+            lines.push(
+                "茶色を確認した行数：" +
+                body.rowsWithBrown
+            );
+
+            lines.push(
+                "行の検出率：" +
+                Number(body.rowCoverageRatio).toFixed(3)
+            );
+
+            lines.push(
+                "最大行検出率：" +
+                Number(body.bestRowCoverage).toFixed(3)
+            );
+
+            lines.push(
+                "連続検出行数：" +
+                body.longestBrownRun
+            );
+
+            lines.push(
+                "中央位置のずれ：" +
+                Number(body.centerOffsetRatio).toFixed(3)
+            );
+
+            lines.push(
+                "本体の縦方向比率：" +
+                Number(body.verticalHeightRatio).toFixed(3)
+            );
+        }
+    }
+
+    // 既存の着手位置診断の後ろに追加
+    element.textContent +=
+        "\n" + lines.join("\n");
 }
+
 function getWrist(frame, side) {
     // MediaPipeの骨格座標に統一する
     // 左手首：15、右手首：16

@@ -1838,6 +1838,17 @@ handBoxDistance: handMeasured,
 
         } : null,
 
+        vaultBoxDetected: !!(
+    vaultBoxResult &&
+    vaultBoxResult.detected
+),
+
+vaultBoxMessage:
+    vaultBoxResult?.message || "検出結果なし",
+
+vaultBoxDiagnostics:
+    vaultBoxResult?.diagnostics || null,
+
         leftHandPositionRelativeToVault:
             leftHandPositionRelativeToVault,
 
