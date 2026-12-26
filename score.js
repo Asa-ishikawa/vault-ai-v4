@@ -1829,13 +1829,48 @@ function calculateHandScore(
     // 着手位置の取得を改良
     // 選択フレームの前後2フレームも確認する
     // --------------------------------------------------------
+// --------------------------------------------------------
+// 手首の位置を取得
+// 実際に採用されたフレームと採点フレームを統一する
+// --------------------------------------------------------
 
-    const handPoints =
-        getHandPointsFromNearbyFrames(
-            frames,
-            selectedFrame,
-            selectedGroup
+const handPoints =
+    getHandPointsFromNearbyFrames(
+        frames,
+        selectedFrame,
+        selectedGroup
+    );
+
+// 左右の手首が同じフレームから取得できた場合、
+// そのフレームを正式な採用フレームにする
+if (
+    handPoints.leftFrame != null &&
+    handPoints.rightFrame != null &&
+    handPoints.leftFrame === handPoints.rightFrame
+) {
+    selectedFrame = handPoints.leftFrame;
+
+    // 採用フレームのデータも更新
+    selectedFrameData = getFrame(
+        frames,
+        selectedFrame
+    );
+
+    // 採用フレームに合わせて実測値を更新
+    measured = getHandMeasuredValue(
+        selectedFrameData
+    );
+
+    // 動画時間の表示も更新
+    if (
+        typeof window.showSelectedHandFrameTime ===
+        "function"
+    ) {
+        window.showSelectedHandFrameTime(
+            selectedFrame
         );
+    }
+}
 
     let handPlacement = {
         score: 0,
