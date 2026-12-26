@@ -688,6 +688,20 @@ function showVaultDiagnostic(frames, phase) {
 
         lines.push("");
 lines.push("--- 天板候補の座標一覧 ---");
+lines.push("");
+lines.push("--- 条件判定前の白色領域 ---");
+
+(diagnostics.rawTopRegionComponents || []).forEach((c, i) => {
+    lines.push(
+        "領域" + (i + 1) +
+        "：X=" + c.x +
+        " Y=" + c.y +
+        " 幅=" + c.width +
+        " 高さ=" + c.height +
+        " 形状=" + c.aspect.toFixed(2) +
+        " 密度=" + c.density.toFixed(2)
+    );
+});
 
 (diagnostics.componentDetails || []).forEach((c, i) => {
     lines.push(

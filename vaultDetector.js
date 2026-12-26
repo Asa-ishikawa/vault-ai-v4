@@ -446,8 +446,24 @@ function detectVaultBox(source) {
         shapeCandidates: 0,
         finalCandidates: 0,
         failureReason: "",
-        bestBody: null
-    };
+        bestBody: null,
+
+     rawTopRegionComponents: components
+        .filter(c =>
+            c.x >= 70 &&
+            c.x <= 220 &&
+            c.y >= 40 &&
+            c.y <= 170
+        )
+        .map(c => ({
+            x: c.x,
+            y: c.y,
+            width: c.width,
+            height: c.height,
+            aspect: c.aspect,
+            density: c.density
+        }))
+};
 
     const edgeMarginX =
         image.width * 0.025;
