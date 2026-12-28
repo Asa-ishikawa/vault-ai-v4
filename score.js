@@ -958,10 +958,10 @@ function calculateHandScore(
     // phase.jsで推定座標と判定された場合は採点しない
     // --------------------------------------------------------
 
-    if (
-        phase &&
-        phase.handMeasurementReliable === false
-    ) {
+   if (
+    !phase ||
+    phase.handMeasurementReliable !== true
+) {
         console.warn(
             "着手位置：推定座標または測定不能のため判定保留"
         );
