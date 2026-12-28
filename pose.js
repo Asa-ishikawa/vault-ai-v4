@@ -1327,7 +1327,8 @@ console.log("Ver10.1：ウォームアップ後、本番解析を開始します
 
                     activeFrameTime = targetTime;
 
-                   // ------------------------------------------------
+
+// ------------------------------------------------
 // 跳び箱検出
 // 一時的に人物に隠れた場合は直前の正常座標を使用
 // ------------------------------------------------
@@ -1376,18 +1377,22 @@ if (
         window.__lastValidVaultBoxResult
     ) {
 
-        // 直前の正常検出座標を一時利用
+        // 現在のフレームの診断情報を保持
         activeVaultBoxResult = {
-            ...window.__lastValidVaultBoxResult,
 
+            ...(currentVaultResult || {}),
+
+            // 座標だけ直前の正常検出結果を使用
             normalized: {
                 ...window.__lastValidVaultBoxResult.normalized
             },
 
             detected: true,
             estimated: true,
+
             message:
                 "人物による一時的な遮蔽のため、直前の検出座標を使用しています。"
+
         };
 
     }
@@ -1395,11 +1400,13 @@ if (
     // まだ正常検出したことがない場合
     else {
 
-        activeVaultBoxResult = currentVaultResult;
+        activeVaultBoxResult =
+            currentVaultResult;
 
     }
 
 }
+
 
                     // ------------------------------------------------
                     // MediaPipe送信
