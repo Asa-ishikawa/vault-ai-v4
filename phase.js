@@ -242,6 +242,12 @@ handBoxDistance:
         frames[i]
     ),
 
+vaultBoxDetected:
+    !!frames[i].vaultBoxDetected,
+
+vaultBoxEstimated:
+    !!frames[i].vaultBoxEstimated,
+
 sourceFrame:
     i
 
@@ -546,6 +552,12 @@ function findHandCandidates(
                 score: score,
 measured:
     current.handMeasured,
+vaultBoxDetected:
+    current.vaultBoxDetected,
+
+vaultBoxEstimated:
+    current.vaultBoxEstimated,
+
                 handBefore:
                     handBefore,
 

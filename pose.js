@@ -1877,6 +1877,12 @@ handBoxDistance: handMeasured,
     vaultBoxResult.detected
 ),
 
+// 直前の検出座標を使った推定かどうか
+vaultBoxEstimated: !!(
+    vaultBoxResult &&
+    vaultBoxResult.estimated
+),
+
 vaultBoxMessage:
     vaultBoxResult?.message || "検出結果なし",
 
