@@ -1104,24 +1104,46 @@ showVaultDiagnostic(frames, phase);
             setStatus("採点結果を取得できませんでした。");
             return;
         }
+// Dスコア表示
+if (
+    result.score === null ||
+    !Number.isFinite(Number(result.score))
+) {
+    dScoreElement.textContent = "-";
+} else {
+    dScoreElement.textContent =
+        Number(result.score).toFixed(1);
+}
 
-        dScoreElement.textContent =
-            Number(result.score).toFixed(1);
+// コメント表示
+if (typeof showFeedback === "function") {
+    showFeedback(result);
+}
 
-        if (typeof showFeedback === "function") {
-            showFeedback(result);
-        }
+// 着手位置が判定保留の場合
+if (
+    result.details &&
+    result.details.hand &&
+    result.details.hand.score === null
+) {
+    const feedbackElement =
+        document.getElementById("feedback");
 
-        updateTotal();
+    if (feedbackElement) {
+        feedbackElement.textContent =
+            "【判定保留】跳び箱の位置を正確に検出できなかったため、着手位置を評価できませんでした。動画を確認してください。";
+    }
+}
 
-        currentScoringResult = result;
-        setSaveButtonEnabled(true);
+updateTotal();
 
-        if (saveStatusElement) {
-            saveStatusElement.textContent =
-                "解析完了。クラス名・生徒名・Eスコアを確認して保存してください。";
-        }
+currentScoringResult = result;
+setSaveButtonEnabled(true);
 
+if (saveStatusElement) {
+    saveStatusElement.textContent =
+        "解析完了。クラス名・生徒名・Eスコアを確認して保存してください。";
+}
         setStatus(
             `解析完了。骨格取得フレーム数：${frames.length}`
         );
