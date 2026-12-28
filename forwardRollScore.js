@@ -38,7 +38,7 @@
 
         // 着手
         HAND_X_DIFFERENCE_EXCELLENT: 0.15,
-        HAND_Y_DIFFERENCE_EXCELLENT: 0.22,
+        HAND_Y_DIFFERENCE_EXCELLENT: 0.26,
 
         HAND_X_DIFFERENCE_PARTIAL: 0.30,
         HAND_Y_DIFFERENCE_PARTIAL: 0.35,
@@ -319,38 +319,47 @@ ROTATION_MIN_KNEE_FRAMES: 3,
             );
         }
 
-        const ankleMoving =
+              const ankleMoving =
             ankleRise >= CONFIG.TAKEOFF_MOVEMENT_THRESHOLD;
 
         const hipMoving =
             hipRise >= CONFIG.TAKEOFF_MOVEMENT_THRESHOLD;
 
+        // 腰の上昇を踏切動作の中心的な特徴として評価
+        const hipRiseExcellent =
+            hipRise >= CONFIG.TAKEOFF_HIP_RISE_EXCELLENT;
+
+        // 足首が大きく下降している場合は満点にしない
+        const ankleMovementAcceptable =
+            ankleRise >= CONFIG.TAKEOFF_ANKLE_RISE_MINIMUM;
+
         let score;
         let reason;
+if (
+    hipRiseExcellent &&
+    ankleMovementAcceptable
+) {
 
-        if (ankleMoving && hipMoving) {
+    score = 2;
 
-            score = 2;
+    reason =
+        "腰の上昇と足首の動きを確認しました。両足で同時に踏み切れているかは動画で確認してください。";
 
-            reason =
-                "足首と腰の上昇が確認できました。両足で同時に踏み切れているかは動画で確認してください。";
+} else if (ankleMoving || hipMoving) {
 
-        } else if (ankleMoving || hipMoving) {
+    score = 1;
 
-            score = 1;
+    reason =
+        "足首または腰の上昇が確認できました。踏切動作の連動について動画で確認してください。";
 
-            reason =
-                "足首または腰の上昇が確認できました。踏切動作の連動について動画で確認してください。";
+} else {
 
-        } else {
+    score = 0;
 
-            score = 0;
+    reason =
+        "踏切候補前後の足首・腰の上昇が十分に確認できませんでした。";
 
-            reason =
-                "踏切候補前後の足首・腰の上昇が十分に確認できませんでした。";
-
-        }
-
+}
         return scored(
             "踏切",
             score,
