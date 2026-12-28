@@ -527,7 +527,7 @@ function detectVaultBox(source) {
         if (
             centerXRatio < 0.08 ||
             centerXRatio > 0.92 ||
-            centerYRatio < 0.08 ||
+            centerYRatio < 0.45 ||
             centerYRatio > 0.90
         ) {
             diagnostics.centerRejected++;
