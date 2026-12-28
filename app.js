@@ -1097,13 +1097,10 @@ showVaultDiagnostic(frames, phase);
                 phase.handContact ?? null;
         }
 
-        if (
-            !result ||
-            getFiniteNumber(result.score) === null
-        ) {
-            setStatus("採点結果を取得できませんでした。");
-            return;
-        }
+       if (!result) {
+    setStatus("採点結果を取得できませんでした。");
+    return;
+}
 // Dスコア表示
 if (
     result.score === null ||
