@@ -40,7 +40,8 @@ const dScoreElement = document.getElementById("dScore");
 const eScoreElement = document.getElementById("eScore");
 const totalScoreElement = document.getElementById("totalScore");
 
-const classNameElement = document.getElementById("className");
+const gradeElement = document.getElementById("grade");
+const classNumberElement = document.getElementById("classNumber");
 const studentNameElement = document.getElementById("studentName");
 const skillElement = document.getElementById("skill");
 
@@ -77,6 +78,21 @@ let currentScoringResult = null;
 
 function getCurrentSkill() {
     return skillElement?.value || "開脚跳び";
+}
+
+// ============================================================
+// 学年・学級名の取得
+// ============================================================
+
+function getCurrentClassName() {
+    const grade = gradeElement?.value || "";
+    const classNumber = classNumberElement?.value || "";
+
+    if (!grade || !classNumber) {
+        return "";
+    }
+
+    return grade + classNumber;
 }
 
 function getEScoreMax(skill = getCurrentSkill()) {
@@ -1293,13 +1309,13 @@ async function saveCurrentResult() {
         throw new Error("保存プログラムが読み込まれていません。");
     }
 
-    const className = classNameElement?.value.trim() || "";
-    const studentName = studentNameElement?.value.trim() || "";
-    const skill = getCurrentSkill();
+   const className = getCurrentClassName();
+const studentName = studentNameElement?.value.trim() || "";
+const skill = getCurrentSkill();
 
-    if (!className) {
-        throw new Error("クラス名を入力してください。");
-    }
+  if (!className) {
+    throw new Error("学年と学級を選択してください。");
+}
 
     if (!studentName) {
         throw new Error("生徒名を入力してください。");
@@ -1406,7 +1422,7 @@ async function saveCurrentResult() {
             : null,
 
         unknownCount: isForwardRoll
-            ? getFiniteNumber(currentScoringResult.unknownCount)
+           ? getFiniteNumber(currentScoringResult.unknownCount)
             : null,
 
         enteredEScore: isForwardRoll && dScore === null

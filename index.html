@@ -27,25 +27,37 @@
         読み込み確認中...
     </div>
 
-    <!-- 基本情報 -->
-    <section class="card">
-        <h2>基本情報</h2>
+<!-- 基本情報 -->
+<section class="card">
+    <h2>基本情報</h2>
 
-        <label for="className">クラス名</label>
-        <input type="text" id="className"
-               placeholder="例：2年2組">
+    <label for="grade">学年</label>
+    <select id="grade">
+        <option value="">学年を選択</option>
+        <option value="1年">1年</option>
+        <option value="2年">2年</option>
+        <option value="3年">3年</option>
+    </select>
 
-        <label for="studentName">生徒名</label>
-        <input type="text" id="studentName"
-               placeholder="名前を入力">
+    <label for="classNumber">学級</label>
+    <select id="classNumber">
+        <option value="">学級を選択</option>
+        <option value="1組">1組</option>
+        <option value="2組">2組</option>
+        <option value="3組">3組</option>
+    </select>
 
-        <label for="skill">技</label>
-        <select id="skill">
-            <option value="開脚跳び">開脚跳び</option>
-            <option value="閉脚跳び">閉脚跳び</option>
-            <option value="台上前転">台上前転</option>
-        </select>
-    </section>
+    <label for="studentName">生徒名</label>
+    <input type="text" id="studentName"
+           placeholder="名前を入力">
+
+    <label for="skill">技</label>
+    <select id="skill">
+        <option value="開脚跳び">開脚跳び</option>
+        <option value="閉脚跳び">閉脚跳び</option>
+        <option value="台上前転">台上前転</option>
+    </select>
+</section>
 
     <!-- 動画 -->
     <section class="card">
