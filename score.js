@@ -168,13 +168,19 @@ const kneeData =
     // ========================================================
     // 合計
     // ========================================================
+const hasPendingScore =
+    handData.score === null;
 
-    const totalScore =
-        kneeData.score +
-        hipData.score +
-        handData.score +
-        takeOffData.score +
-        landingData.score;
+const totalScore =
+    hasPendingScore
+        ? null
+        : (
+            kneeData.score +
+            hipData.score +
+            handData.score +
+            takeOffData.score +
+            landingData.score
+        );
 
 
     // ========================================================
@@ -183,8 +189,7 @@ const kneeData =
 
     const result = {
 
-        score:
-            round1(totalScore),
+       score: totalScore === null ? null : round1(totalScore),
 
         details: {
 
@@ -947,6 +952,35 @@ function calculateHandScore(
     phase,
     handFrame
 ) {
+
+    // --------------------------------------------------------
+    // 着手位置の測定信頼性を確認
+    // phase.jsで推定座標と判定された場合は採点しない
+    // --------------------------------------------------------
+
+    if (
+        phase &&
+        phase.handMeasurementReliable === false
+    ) {
+        console.warn(
+            "着手位置：推定座標または測定不能のため判定保留"
+        );
+
+        return {
+            score: null,
+            value: null,
+            measured: "判定保留",
+            text: "跳び箱の位置を正確に検出できなかったため、着手位置は判定保留です。",
+            candidateCount: Array.isArray(phase.handCandidates)
+                ? phase.handCandidates.length
+                : 0,
+            selectedFrame: handFrame,
+            likelihood: null,
+            handX: null,
+            handY: null,
+            placementText: "跳び箱の検出が不確かなため判定保留"
+        };
+    }
 
     // --------------------------------------------------------
     // フレームデータ確認
@@ -4006,10 +4040,16 @@ function getWrist(frame, side) {
 
         const leftWrist = getWrist(frame, "left");
         const rightWrist = getWrist(frame, "right");
-        const box = frame.vaultBox;
+              const box = frame.vaultBox;
 
-        // 左右両方と同じフレームの箱情報が必須
+        // 推定座標は着手位置の採点に使用しない
+        if (frame.vaultBoxEstimated === true) {
+            continue;
+        }
+
+        // 通常検出された跳び箱座標が必須
         if (
+            frame.vaultBoxDetected !== true ||
             !validPoint(leftWrist) ||
             !validPoint(rightWrist) ||
             !validBox(box)
