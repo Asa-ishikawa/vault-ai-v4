@@ -1117,20 +1117,7 @@ if (typeof showFeedback === "function") {
     showFeedback(result);
 }
 
-// 着手位置が判定保留の場合
-if (
-    result.details &&
-    result.details.hand &&
-    result.details.hand.score === null
-) {
-    const feedbackElement =
-        document.getElementById("feedback");
 
-    if (feedbackElement) {
-        feedbackElement.textContent =
-            "【判定保留】跳び箱の位置を正確に検出できなかったため、着手位置を評価できませんでした。動画を確認してください。";
-    }
-}
 
 updateTotal();
 
