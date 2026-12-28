@@ -1,21 +1,22 @@
 
 /* =========================================================
    跳び箱AI採点システム
-   vaultDetector.js Ver8.3
+   vaultDetector.js Ver8.4
 
-   ロイター板・床面の誤検出を減らす修正版
+   診断機能追加版
 
    ・白い天板候補を抽出
    ・天板の厚みと横長形状を確認
    ・天板直下の木製本体の高さを確認
    ・木製部分の連続性を確認
-   ・既存の呼び出し名を維持
+   ・候補ごとの除外理由を記録
+   ・既存の検出条件・採点基準は変更しない
 ========================================================= */
 
 (function () {
     "use strict";
 
-    const VERSION = "8.2";
+    const VERSION = "8.4";
     const ANALYSIS_WIDTH = 320;
 
     // 白い天板の色判定
@@ -223,12 +224,7 @@
         return components;
     }
 
-    /*
-     * 天板直下の木製本体を確認する。
-     *
-     * 今回は茶色の色が少しあるだけでは合格にしない。
-     * 複数の行にわたって木製色が続くことを確認する。
-     */
+    // 天板直下の木製本体を確認
     function checkBrownBody(
         imageData,
         width,
@@ -379,7 +375,6 @@
             centerOffsetRatio <= 0.35 &&
             verticalHeightRatio >= 0.10;
 
-       
         return {
             sampled,
             brown,
@@ -396,7 +391,6 @@
             verticalHeightRatio,
             valid,
 
-            // 検出範囲の診断情報
             scanArea: {
                 x1,
                 x2,
@@ -406,173 +400,125 @@
                 height: y2 - y1
             }
         };
-}
+    }
 
- 
-// ============================================================
-// 跳び箱の天板を検出・診断する
-// Ver8.3 診断機能追加
-// 採点基準・検出条件は変更しない
-// ============================================================
+    // 木製本体の不合格理由を記録
+    function getBodyFailureReasons(body) {
+        const reasons = [];
 
-function detectVaultBox(source) {
-    const image = createAnalysisImage(source);
-
-    const imageData = image.ctx.getImageData(
-        0,
-        0,
-        image.width,
-        image.height
-    );
-
-    const components = findWhiteComponents(
-        imageData,
-        image.width,
-        image.height
-    );
-
-    const candidates = [];
-
-    // 検出過程の診断情報
-    const diagnostics = {
-        whiteComponents: components.length,
-        edgeRejected: 0,
-        shapeRejected: 0,
-        sizeRejected: 0,
-        centerRejected: 0,
-        densityRejected: 0,
-        bodyChecked: 0,
-        bodyRejected: 0,
-        shapeCandidates: 0,
-        finalCandidates: 0,
-        failureReason: "",
-        bestBody: null,
-
-     rawTopRegionComponents: components
-        .filter(c =>
-            c.x >= 70 &&
-            c.x <= 220 &&
-            c.y >= 40 &&
-            c.y <= 170
-        )
-        .map(c => ({
-            x: c.x,
-            y: c.y,
-            width: c.width,
-            height: c.height,
-            aspect: c.aspect,
-            density: c.density
-        }))
-};
-
-    const edgeMarginX =
-        image.width * 0.025;
-
-    const edgeMarginY =
-        image.height * 0.015;
-
-    for (const component of components) {
-        const centerX =
-            component.x + component.width / 2;
-
-        const centerY =
-            component.y + component.height / 2;
-
-        const widthRatio =
-            component.width / image.width;
-
-        const heightRatio =
-            component.height / image.height;
-
-        const centerXRatio =
-            centerX / image.width;
-
-        const centerYRatio =
-            centerY / image.height;
-
-        // 画像端に接する候補を除外
-        if (
-            component.x <= edgeMarginX ||
-            component.x + component.width >=
-                image.width - edgeMarginX ||
-            component.y <= edgeMarginY ||
-            component.y + component.height >=
-                image.height - edgeMarginY
-        ) {
-            diagnostics.edgeRejected++;
-            continue;
+        if (body.ratio < 0.22) {
+            reasons.push("茶色比率不足");
         }
 
-        // 天板の形状
-        if (
-            component.aspect < 2.4 ||
-            component.aspect > 10.0
-        ) {
-            diagnostics.shapeRejected++;
-            continue;
+        if (body.rowsWithBrown < 6) {
+            reasons.push("茶色を含む行数不足");
         }
 
-        // 天板の大きさ
-        if (
-            widthRatio < 0.10 ||
-            widthRatio > 0.85 ||
-            heightRatio < 0.018 ||
-            heightRatio > 0.13
-        ) {
-            diagnostics.sizeRejected++;
-            continue;
+        if (body.rowCoverageRatio < 0.35) {
+            reasons.push("行方向の連続性不足");
         }
 
-        // 天板の位置
-        if (
-            centerXRatio < 0.08 ||
-            centerXRatio > 0.92 ||
-            centerYRatio < 0.45 ||
-            centerYRatio > 0.90
-        ) {
-            diagnostics.centerRejected++;
-            continue;
+        if (body.bestRowCoverage < 0.40) {
+            reasons.push("最大行カバー率不足");
         }
 
-        // 白色領域の密度
-        if (component.density < 0.12) {
-            diagnostics.densityRejected++;
-            continue;
+        if (body.longestBrownRun < 4) {
+            reasons.push("連続行数不足");
         }
 
-        diagnostics.shapeCandidates++;
+        if (body.centerOffsetRatio > 0.35) {
+            reasons.push("木製部分の中心位置不一致");
+        }
 
-// 天板候補の座標を診断用に記録
-if (!diagnostics.componentDetails) {
-    diagnostics.componentDetails = [];
-}
+        if (body.verticalHeightRatio < 0.10) {
+            reasons.push("木製部分の高さ不足");
+        }
 
-diagnostics.componentDetails.push({
-    x: component.x,
-    y: component.y,
-    width: component.width,
-    height: component.height,
-    aspect: component.aspect,
-    density: component.density
-});
+        return reasons;
+    }
 
-        // 天板直下の木製本体を確認
-        const body = checkBrownBody(
-            imageData,
+    // 跳び箱の天板を検出・診断する
+    function detectVaultBox(source) {
+        const image = createAnalysisImage(source);
+
+        const imageData = image.ctx.getImageData(
+            0,
+            0,
             image.width,
-            image.height,
-            component
+            image.height
         );
 
-        diagnostics.bodyChecked++;
+        const components = findWhiteComponents(
+            imageData,
+            image.width,
+            image.height
+        );
 
-        // 最も有力な木製本体の診断値を保存
-        if (
-            !diagnostics.bestBody ||
-            body.ratio >
-                diagnostics.bestBody.ratio
-        ) {
-            diagnostics.bestBody = {
+        const candidates = [];
+
+        // 検出過程の診断情報
+        const diagnostics = {
+            whiteComponents: components.length,
+            edgeRejected: 0,
+            shapeRejected: 0,
+            sizeRejected: 0,
+            centerRejected: 0,
+            densityRejected: 0,
+            bodyChecked: 0,
+            bodyRejected: 0,
+            shapeCandidates: 0,
+            finalCandidates: 0,
+            failureReason: "",
+            bestBody: null,
+
+            // 元の白色領域情報
+            rawTopRegionComponents: components
+                .filter(c =>
+                    c.x >= 70 &&
+                    c.x <= 220 &&
+                    c.y >= 40 &&
+                    c.y <= 170
+                )
+                .map(c => ({
+                    x: c.x,
+                    y: c.y,
+                    width: c.width,
+                    height: c.height,
+                    aspect: c.aspect,
+                    density: c.density
+                })),
+
+            // 全候補の判定結果
+            componentEvaluations: []
+        };
+
+        const edgeMarginX =
+            image.width * 0.025;
+
+        const edgeMarginY =
+            image.height * 0.015;
+
+        for (const component of components) {
+            const centerX =
+                component.x + component.width / 2;
+
+            const centerY =
+                component.y + component.height / 2;
+
+            const widthRatio =
+                component.width / image.width;
+
+            const heightRatio =
+                component.height / image.height;
+
+            const centerXRatio =
+                centerX / image.width;
+
+            const centerYRatio =
+                centerY / image.height;
+
+            // 診断用の候補情報
+            const detail = {
                 x: component.x,
                 y: component.y,
                 width: component.width,
@@ -580,141 +526,283 @@ diagnostics.componentDetails.push({
                 aspect: component.aspect,
                 density: component.density,
 
-                sampled: body.sampled,
-                brown: body.brown,
-                scanArea: body.scanArea,
+                widthRatio,
+                heightRatio,
+                centerXRatio,
+                centerYRatio,
 
-                ratio: body.ratio,
-                rowsWithBrown: body.rowsWithBrown,
-                rowCoverageRatio: body.rowCoverageRatio,
-                bestRowCoverage: body.bestRowCoverage,
-                longestBrownRun: body.longestBrownRun,
-                centerOffsetRatio: body.centerOffsetRatio,
-                verticalHeightRatio: body.verticalHeightRatio,
+                rejectionReason: "",
+                bodyValid: null,
+                bodyReasons: []
+            };
 
-                valid: body.valid
+            // 画像端に接する候補を除外
+            if (
+                component.x <= edgeMarginX ||
+                component.x + component.width >=
+                    image.width - edgeMarginX ||
+                component.y <= edgeMarginY ||
+                component.y + component.height >=
+                    image.height - edgeMarginY
+            ) {
+                diagnostics.edgeRejected++;
+
+                detail.rejectionReason = "画像端条件";
+
+                diagnostics.componentEvaluations.push(detail);
+                continue;
+            }
+
+            // 天板の形状
+            if (
+                component.aspect < 2.4 ||
+                component.aspect > 10.0
+            ) {
+                diagnostics.shapeRejected++;
+
+                detail.rejectionReason = "形状条件";
+
+                diagnostics.componentEvaluations.push(detail);
+                continue;
+            }
+
+            // 天板の大きさ
+            if (
+                widthRatio < 0.10 ||
+                widthRatio > 0.85 ||
+                heightRatio < 0.018 ||
+                heightRatio > 0.13
+            ) {
+                diagnostics.sizeRejected++;
+
+                detail.rejectionReason = "大きさ条件";
+
+                diagnostics.componentEvaluations.push(detail);
+                continue;
+            }
+
+            // 天板の位置
+            if (
+                centerXRatio < 0.08 ||
+                centerXRatio > 0.92 ||
+                centerYRatio < 0.45 ||
+                centerYRatio > 0.90
+            ) {
+                diagnostics.centerRejected++;
+
+                detail.rejectionReason = "位置条件";
+
+                diagnostics.componentEvaluations.push(detail);
+                continue;
+            }
+
+            // 白色領域の密度
+            if (component.density < 0.12) {
+                diagnostics.densityRejected++;
+
+                detail.rejectionReason = "密度条件";
+
+                diagnostics.componentEvaluations.push(detail);
+                continue;
+            }
+
+            diagnostics.shapeCandidates++;
+
+            // 既存の診断表示との互換性を維持
+            if (!diagnostics.componentDetails) {
+                diagnostics.componentDetails = [];
+            }
+
+            diagnostics.componentDetails.push({
+                x: component.x,
+                y: component.y,
+                width: component.width,
+                height: component.height,
+                aspect: component.aspect,
+                density: component.density
+            });
+
+            detail.rejectionReason = "木製本体確認へ";
+
+            // 天板直下の木製本体を確認
+            const body = checkBrownBody(
+                imageData,
+                image.width,
+                image.height,
+                component
+            );
+
+            diagnostics.bodyChecked++;
+
+            detail.bodyValid = body.valid;
+            detail.bodyReasons =
+                getBodyFailureReasons(body);
+
+            detail.bodyRatio = body.ratio;
+            detail.bodyRowsWithBrown = body.rowsWithBrown;
+            detail.bodyRowCoverageRatio = body.rowCoverageRatio;
+            detail.bodyBestRowCoverage = body.bestRowCoverage;
+            detail.bodyLongestBrownRun = body.longestBrownRun;
+            detail.bodyCenterOffsetRatio = body.centerOffsetRatio;
+            detail.bodyVerticalHeightRatio = body.verticalHeightRatio;
+
+            // 最も有力な木製本体の診断値を保存
+            if (
+                !diagnostics.bestBody ||
+                body.ratio >
+                    diagnostics.bestBody.ratio
+            ) {
+                diagnostics.bestBody = {
+                    x: component.x,
+                    y: component.y,
+                    width: component.width,
+                    height: component.height,
+                    aspect: component.aspect,
+                    density: component.density,
+
+                    sampled: body.sampled,
+                    brown: body.brown,
+                    scanArea: body.scanArea,
+
+                    ratio: body.ratio,
+                    rowsWithBrown: body.rowsWithBrown,
+                    rowCoverageRatio: body.rowCoverageRatio,
+                    bestRowCoverage: body.bestRowCoverage,
+                    longestBrownRun: body.longestBrownRun,
+                    centerOffsetRatio: body.centerOffsetRatio,
+                    verticalHeightRatio: body.verticalHeightRatio,
+
+                    valid: body.valid
+                };
+            }
+
+            if (!body.valid) {
+                diagnostics.bodyRejected++;
+
+                detail.rejectionReason = "木製本体条件";
+
+                diagnostics.componentEvaluations.push(detail);
+                continue;
+            }
+
+            detail.rejectionReason = "合格";
+
+            diagnostics.componentEvaluations.push(detail);
+
+            // 候補の評価点
+            const score =
+                component.density * 20 +
+                Math.min(widthRatio, 0.7) * 20 +
+                Math.min(body.ratio, 0.7) * 20 +
+                body.rowCoverageRatio * 15 +
+                body.bestRowCoverage * 10 +
+                Math.min(
+                    body.verticalHeightRatio,
+                    0.5
+                ) * 30;
+
+            candidates.push({
+                component,
+                body,
+                score
+            });
+        }
+
+        diagnostics.finalCandidates = candidates.length;
+
+        // 検出失敗時の理由を判定
+        if (candidates.length === 0) {
+            if (components.length === 0) {
+                diagnostics.failureReason =
+                    "白色領域を検出できませんでした。";
+            } else if (
+                diagnostics.shapeCandidates === 0
+            ) {
+                diagnostics.failureReason =
+                    "白色領域はありますが、天板の形状・大きさ・位置・密度条件を通過しませんでした。";
+            } else if (
+                diagnostics.bodyChecked > 0 &&
+                diagnostics.bodyRejected > 0
+            ) {
+                diagnostics.failureReason =
+                    "天板候補はありますが、木製本体の連続性条件を満たしませんでした。";
+            } else {
+                diagnostics.failureReason =
+                    "天板候補を最終選択できませんでした。";
+            }
+
+            return {
+                detected: false,
+                type: "wooden",
+                confidence: 0,
+                message: diagnostics.failureReason,
+                candidates: 0,
+                diagnostics
             };
         }
 
-        if (!body.valid) {
-            diagnostics.bodyRejected++;
-            continue;
-        }
+        // 最も跳び箱らしい候補を選ぶ
+        candidates.sort(
+            (a, b) => b.score - a.score
+        );
 
-        // 候補の評価点
-        const score =
-            component.density * 20 +
-            Math.min(widthRatio, 0.7) * 20 +
-            Math.min(body.ratio, 0.7) * 20 +
-            body.rowCoverageRatio * 15 +
-            body.bestRowCoverage * 10 +
-            Math.min(
-                body.verticalHeightRatio,
-                0.5
-            ) * 30;
+        const best = candidates[0];
+        const c = best.component;
 
-        candidates.push({
-            component,
-            body,
-            score
-        });
-    }
+        const scaleX =
+            image.sourceWidth / image.width;
 
-    diagnostics.finalCandidates = candidates.length;
+        const scaleY =
+            image.sourceHeight / image.height;
 
-    // 検出失敗時の理由を判定
-    if (candidates.length === 0) {
-        if (components.length === 0) {
-            diagnostics.failureReason =
-                "白色領域を検出できませんでした。";
-        } else if (
-            diagnostics.shapeCandidates === 0
-        ) {
-            diagnostics.failureReason =
-                "白色領域はありますが、天板の形状・大きさ・位置・密度条件を通過しませんでした。";
-        } else if (
-            diagnostics.bodyChecked > 0 &&
-            diagnostics.bodyRejected > 0
-        ) {
-            diagnostics.failureReason =
-                "天板候補はありますが、木製本体の連続性条件を満たしませんでした。";
-        } else {
-            diagnostics.failureReason =
-                "天板候補を最終選択できませんでした。";
-        }
+        const x = c.x * scaleX;
+        const y = c.y * scaleY;
+        const w = c.width * scaleX;
+        const h = c.height * scaleY;
+
+        const confidence = Math.max(
+            0,
+            Math.min(1, best.score / 100)
+        );
+
+        diagnostics.failureReason = "検出成功";
 
         return {
-            detected: false,
+            detected: true,
             type: "wooden",
-            confidence: 0,
-            message: diagnostics.failureReason,
-            candidates: 0,
+            confidence,
+
+            message:
+                "天板と木製本体の位置関係を確認しました。",
+
+            candidates: candidates.length,
+
+            x,
+            y,
+            width: w,
+            height: h,
+
+            normalized: {
+                x: x / image.sourceWidth,
+                y: y / image.sourceHeight,
+                width: w / image.sourceWidth,
+                height: h / image.sourceHeight
+            },
+
+            bodyRatio: best.body.ratio,
+            bodyRowsWithBrown: best.body.rowsWithBrown,
+            bodyRowCoverage: best.body.rowCoverageRatio,
+            bodyCenterOffset: best.body.centerOffsetRatio,
+            bodyVerticalHeight: best.body.verticalBrownHeight,
+            bodyVerticalHeightRatio:
+                best.body.verticalHeightRatio,
+
+            aspect: c.aspect,
+            density: c.density,
+
             diagnostics
         };
     }
-
-    // 最も跳び箱らしい候補を選ぶ
-    candidates.sort(
-        (a, b) => b.score - a.score
-    );
-
-    const best = candidates[0];
-    const c = best.component;
-
-    const scaleX =
-        image.sourceWidth / image.width;
-
-    const scaleY =
-        image.sourceHeight / image.height;
-
-    const x = c.x * scaleX;
-    const y = c.y * scaleY;
-    const w = c.width * scaleX;
-    const h = c.height * scaleY;
-
-    const confidence = Math.max(
-        0,
-        Math.min(1, best.score / 100)
-    );
-
-    diagnostics.failureReason = "検出成功";
-
-    return {
-        detected: true,
-        type: "wooden",
-        confidence,
-
-        message:
-            "天板と木製本体の位置関係を確認しました。",
-
-        candidates: candidates.length,
-
-        x,
-        y,
-        width: w,
-        height: h,
-
-        normalized: {
-            x: x / image.sourceWidth,
-            y: y / image.sourceHeight,
-            width: w / image.sourceWidth,
-            height: h / image.sourceHeight
-        },
-
-        bodyRatio: best.body.ratio,
-        bodyRowsWithBrown: best.body.rowsWithBrown,
-        bodyRowCoverage: best.body.rowCoverageRatio,
-        bodyCenterOffset: best.body.centerOffsetRatio,
-        bodyVerticalHeight: best.body.verticalBrownHeight,
-        bodyVerticalHeightRatio:
-            best.body.verticalHeightRatio,
-
-        aspect: c.aspect,
-        density: c.density,
-
-        diagnostics
-    };
-}
 
     // 指定時刻の動画フレームで検出
     async function detectVaultBoxAtTime(video, time) {

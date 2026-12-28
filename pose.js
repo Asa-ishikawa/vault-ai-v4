@@ -341,41 +341,6 @@ if (activeToken !== analysisToken) return;
 // 手首と跳び箱天板の距離を計算
 // ============================================================
 
-function calculateHandMeasuredValue(
-    leftWrist,
-    rightWrist,
-    box
-) {
-
-    if (
-        !isValidPoint(leftWrist) ||
-        !isValidPoint(rightWrist) ||
-        !box ||
-        !Number.isFinite(box.x) ||
-        !Number.isFinite(box.y) ||
-        !Number.isFinite(box.width) ||
-        !Number.isFinite(box.height) ||
-        box.width <= 0 ||
-        box.height <= 0
-    ) {
-        return null;
-    }
-
-    // 左右の手首と天板上端とのY方向の距離
-    const leftDistance = Math.abs(
-        leftWrist.y - box.y
-    );
-
-    const rightDistance = Math.abs(
-        rightWrist.y - box.y
-    );
-
-    // 左右の平均値
-    return (
-        leftDistance + rightDistance
-    ) / 2;
-}
-
             onResults(
                 results,
                 activeVideo,
