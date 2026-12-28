@@ -7,28 +7,22 @@
     <title>跳び箱AI採点システム Ver9.2</title>
     <link rel="stylesheet" href="style.css">
 
-    <style>
+   
+<style>
 /* =====================================================
-   生徒向け画面：解析・診断情報をすべて非表示
-   採点処理・骨格検出処理には影響しない
+   生徒画面では診断情報を非表示
+   教師用表示に切り替えると再表示
 ===================================================== */
 
-/* アプリ・読み込み診断 */
-#appDiagnostic,
-#poseScriptLoadDiagnostic,
-
-/* 着手・跳び箱検出診断 */
-#poseDiagnostic,
-#vaultDiagnostic,
-#handCoordinateDiagnostic,
-
-/* フェーズ・状態・膝角度の診断 */
-#phaseInfo,
-#kneeDebug,
-#status,
-
-/* コマ送り骨格フレーム */
-#outputCanvas {
+body:not(.teacher-mode) #appDiagnostic,
+body:not(.teacher-mode) #poseScriptLoadDiagnostic,
+body:not(.teacher-mode) #poseDiagnostic,
+body:not(.teacher-mode) #vaultDiagnostic,
+body:not(.teacher-mode) #handCoordinateDiagnostic,
+body:not(.teacher-mode) #phaseInfo,
+body:not(.teacher-mode) #kneeDebug,
+body:not(.teacher-mode) #status,
+body:not(.teacher-mode) #outputCanvas {
     display: none !important;
 }
 </style>
@@ -119,15 +113,23 @@
         </div>
     </section>
 
-    <!-- 解析 -->
-    <section class="card">
-        <button id="detectBtn" type="button">
-            AI骨格検出開始
-        </button>
-    </section>
+   <!-- 解析 -->
+<section class="card">
+
+    <button id="detectBtn" type="button">
+        AI骨格検出開始
+    </button>
+
+    <button id="teacherModeBtn"
+            type="button"
+            style="margin-top:10px;">
+        教師用診断表示に切り替え
+    </button>
+
+</section>
 
   <!-- 状態・フェーズ検出（生徒画面では非表示） -->
-<section class="card" id="statusSection" style="display:none;">
+<section class="card" id="statusSection" >
     <h2>状態</h2>
     <p id="status">動画を選択してください</p>
 
@@ -349,6 +351,30 @@ window.addEventListener("error", function(event) {
 
 <!-- Excel出力プログラム -->
 <script src="excel.js?v=10.0"></script>
+
+<script>
+(function () {
+
+    const button =
+        document.getElementById("teacherModeBtn");
+
+    if (!button) return;
+
+    button.addEventListener("click", function () {
+
+        document.body.classList.toggle("teacher-mode");
+
+        const isTeacherMode =
+            document.body.classList.contains("teacher-mode");
+
+        button.textContent = isTeacherMode
+            ? "生徒用画面に戻す"
+            : "教師用診断表示に切り替え";
+
+    });
+
+})();
+</script>
 
 </body>
 </html>
