@@ -592,40 +592,34 @@ if (detectBtn) {
 // ============================================================
 
 function showVaultDiagnostic(frames, phase) {
+
     const element = document.getElementById("vaultDiagnostic");
 
-    if (!element) {
+    if (!element) return;
+
+    if (!Array.isArray(frames) || !phase) {
+        element.textContent = "跳び箱診断：データがありません。";
         return;
     }
 
-    // 既存の着手位置診断
+    // 着手位置の座標診断
     if (
-        typeof window.showHandCoordinateDiagnostic ===
-        "function"
+        typeof window.showHandCoordinateDiagnostic === "function"
     ) {
-        window.showHandCoordinateDiagnostic(
-            frames,
-            phase
-        );
-    } else {
-        element.textContent =
-            "着手位置診断関数が読み込まれていません。";
+        window.showHandCoordinateDiagnostic(frames, phase);
     }
 
     const candidates =
-        phase && Array.isArray(phase.handCandidates)
+        Array.isArray(phase.handCandidates)
             ? phase.handCandidates
             : [];
 
-    const frameIndexes = [
+    // 着手候補のフレーム番号を取得
+    const frameNumbers = [
         ...new Set(
             candidates
                 .map(candidate => Number(candidate.frame))
-                .filter(index =>
-                    Number.isInteger(index) &&
-                    index >= 0 &&
-                    index < frames.length
-                )
+                .filter(Number.isFinite)
         )
     ].sort((a, b) => a - b);
 
@@ -633,33 +627,60 @@ function showVaultDiagnostic(frames, phase) {
 
     lines.push("");
     lines.push("================================");
-    lines.push("【跳び箱検出診断 Ver8.3】");
+    lines.push("【跳び箱検出診断 Ver8.4】");
     lines.push("================================");
+    lines.push("診断対象フレーム数：" + frameNumbers.length);
 
-    lines.push(
-        "診断対象フレーム数：" +
-        frameIndexes.length
-    );
+    // 数値表示用
+    const formatNumber = value => {
+        const number = Number(value);
+        return Number.isFinite(number)
+            ? number.toFixed(3)
+            : "-";
+    };
 
-    for (const index of frameIndexes) {
-        const frame = frames[index];
+    for (const frameNumber of frameNumbers) {
 
-        if (!frame) {
+        // ----------------------------------------------------
+        // 動画フレーム番号と配列添字を区別して取得
+        // ----------------------------------------------------
+
+        let frameIndex = frames.findIndex(frame =>
+            Number(frame?.frame) === frameNumber
+        );
+
+        // frameプロパティがない場合のみ配列添字を利用
+        if (frameIndex < 0) {
+            if (
+                Number.isInteger(frameNumber) &&
+                frameNumber >= 0 &&
+                frameNumber < frames.length
+            ) {
+                frameIndex = frameNumber;
+            }
+        }
+
+        if (frameIndex < 0) {
+            lines.push("");
+            lines.push("【" + frameNumber + "フレーム】");
+            lines.push("骨格データ：該当フレームなし");
             continue;
         }
+
+        const frame = frames[frameIndex];
+
+        if (!frame) continue;
 
         const diagnostics =
             frame.vaultBoxDiagnostics ||
             frame.vaultBox?.diagnostics ||
             null;
 
-        const detected =
-            frame.vaultBoxDetected !== undefined
-                ? frame.vaultBoxDetected
-                : !!frame.vaultBox;
+        const detected = !!frame.vaultBoxDetected;
 
         lines.push("");
-        lines.push("【" + index + "フレーム】");
+        lines.push("【動画フレーム " + frameNumber + "】");
+        lines.push("骨格データ配列位置：" + frameIndex);
 
         lines.push(
             "跳び箱検出：" +
@@ -668,144 +689,167 @@ function showVaultDiagnostic(frames, phase) {
 
         lines.push(
             "検出メッセージ：" +
-            (
-                frame.vaultBoxMessage ||
-                (detected ? "検出成功" : "検出結果なし")
-            )
+            (frame.vaultBoxMessage || "メッセージなし")
         );
 
         if (!diagnostics) {
-            lines.push(
-                "詳細診断：取得できていません"
-            );
+            lines.push("詳細診断：取得できていません");
             continue;
         }
 
+        lines.push("");
+        lines.push("--- 検出状況 ---");
+
         lines.push(
             "白色領域数：" +
-            diagnostics.whiteComponents
+            (diagnostics.whiteComponents ?? "-")
         );
-
-        lines.push("");
-lines.push("--- 天板候補の座標一覧 ---");
-lines.push("");
-lines.push("--- 条件判定前の白色領域 ---");
-
-(diagnostics.rawTopRegionComponents || []).forEach((c, i) => {
-    lines.push(
-        "領域" + (i + 1) +
-        "：X=" + c.x +
-        " Y=" + c.y +
-        " 幅=" + c.width +
-        " 高さ=" + c.height +
-        " 形状=" + c.aspect.toFixed(2) +
-        " 密度=" + c.density.toFixed(2)
-    );
-});
-
-(diagnostics.componentDetails || []).forEach((c, i) => {
-    lines.push(
-        "候補" + (i + 1) +
-        "：X=" + c.x +
-        " Y=" + c.y +
-        " 幅=" + c.width +
-        " 高さ=" + c.height +
-        " 形状=" + c.aspect.toFixed(2) +
-        " 密度=" + c.density.toFixed(2)
-    );
-});
 
         lines.push(
             "画像端で除外：" +
-            diagnostics.edgeRejected
+            (diagnostics.edgeRejected ?? "-")
         );
 
         lines.push(
             "形状で除外：" +
-            diagnostics.shapeRejected
+            (diagnostics.shapeRejected ?? "-")
         );
 
         lines.push(
             "大きさで除外：" +
-            diagnostics.sizeRejected
+            (diagnostics.sizeRejected ?? "-")
         );
 
         lines.push(
             "位置で除外：" +
-            diagnostics.centerRejected
+            (diagnostics.centerRejected ?? "-")
         );
 
         lines.push(
             "密度で除外：" +
-            diagnostics.densityRejected
+            (diagnostics.densityRejected ?? "-")
         );
 
         lines.push(
             "木製本体の確認数：" +
-            diagnostics.bodyChecked
+            (diagnostics.bodyChecked ?? "-")
         );
 
         lines.push(
             "木製本体の条件不成立：" +
-            diagnostics.bodyRejected
+            (diagnostics.bodyRejected ?? "-")
         );
 
         lines.push(
             "最終候補数：" +
-            diagnostics.finalCandidates
+            (diagnostics.finalCandidates ?? "-")
         );
 
         lines.push(
             "判定理由：" +
-            (
-                diagnostics.failureReason ||
-                "理由なし"
-            )
+            (diagnostics.failureReason || "理由なし")
         );
 
-        // 最も有力だった木製本体の詳細
+        // ----------------------------------------------------
+        // 条件判定前の白色領域
+        // ----------------------------------------------------
+
+        lines.push("");
+        lines.push("--- 条件判定前の白色領域 ---");
+
+        const rawComponents =
+            diagnostics.rawTopRegionComponents || [];
+
+        if (rawComponents.length === 0) {
+            lines.push("該当領域なし");
+        }
+
+        rawComponents.forEach((c, i) => {
+            lines.push(
+                "領域" + (i + 1) +
+                "：X=" + c.x +
+                " Y=" + c.y +
+                " 幅=" + c.width +
+                " 高さ=" + c.height +
+                " 形状=" + formatNumber(c.aspect) +
+                " 密度=" + formatNumber(c.density)
+            );
+        });
+
+        // ----------------------------------------------------
+        // 条件判定の詳細
+        // ----------------------------------------------------
+
+        lines.push("");
+        lines.push("--- 天板候補の条件判定 ---");
+
+        const evaluations =
+            diagnostics.componentEvaluations || [];
+
+        if (evaluations.length === 0) {
+            lines.push("条件判定データなし");
+        }
+
+        evaluations.forEach((c, i) => {
+            lines.push(
+                "候補" + (i + 1) +
+                "：X=" + (c.x ?? "-") +
+                " Y=" + (c.y ?? "-") +
+                " 幅=" + (c.width ?? "-") +
+                " 高さ=" + (c.height ?? "-") +
+                " 形状=" + formatNumber(c.aspect) +
+                " 密度=" + formatNumber(c.density)
+            );
+        });
+
+        // ----------------------------------------------------
+        // 木製本体の詳細
+        // ----------------------------------------------------
+
         const body = diagnostics.bestBody;
 
         if (body) {
+
+            lines.push("");
             lines.push("--- 木製本体の詳細 ---");
 
             lines.push(
                 "茶色領域比率：" +
-                Number(body.ratio).toFixed(3)
+                formatNumber(body.ratio)
             );
 
             lines.push(
                 "茶色を確認した行数：" +
-                body.rowsWithBrown
+                (body.rowsWithBrown ?? "-")
             );
 
             lines.push(
                 "行の検出率：" +
-                Number(body.rowCoverageRatio).toFixed(3)
+                formatNumber(body.rowCoverageRatio)
             );
 
             lines.push(
                 "最大行検出率：" +
-                Number(body.bestRowCoverage).toFixed(3)
+                formatNumber(body.bestRowCoverage)
             );
 
             lines.push(
                 "連続検出行数：" +
-                body.longestBrownRun
+                (body.longestBrownRun ?? "-")
             );
 
             lines.push(
                 "中央位置のずれ：" +
-                Number(body.centerOffsetRatio).toFixed(3)
+                formatNumber(body.centerOffsetRatio)
             );
 
             lines.push(
                 "本体の縦方向比率：" +
-                Number(body.verticalHeightRatio).toFixed(3)
+                formatNumber(body.verticalHeightRatio)
             );
 
-            // 検出範囲の診断情報
             if (body.scanArea) {
+
                 lines.push("--- 検出範囲 ---");
 
                 lines.push(
@@ -824,19 +868,18 @@ lines.push("--- 条件判定前の白色領域 ---");
 
                 lines.push(
                     "調査ピクセル数：" +
-                    body.sampled
+                    (body.sampled ?? "-")
                 );
 
                 lines.push(
                     "茶色ピクセル数：" +
-                    body.brown
+                    (body.brown ?? "-")
                 );
             }
         }
     }
 
-    element.textContent +=
-        "\n" + lines.join("\n");
+    element.textContent += "\n" + lines.join("\n");
 }
 
 
