@@ -61,6 +61,28 @@ const savedResultDetailElement = document.getElementById("savedResultDetail");
 
 const ctx = canvas ? canvas.getContext("2d") : null;
 
+// ============================================================
+// 生徒向け画面：詳細な解析・診断情報を非表示
+// 解析機能・採点機能には影響しない
+// ============================================================
+
+(function hideTeacherDiagnostics() {
+
+    const style = document.createElement("style");
+
+    style.textContent = `
+        #appDiagnostic,
+        #phaseInfo,
+        #vaultDiagnostic,
+        #handCoordinateDiagnostic {
+            display: none !important;
+        }
+    `;
+
+    document.head.appendChild(style);
+
+})();
+
 let analyzing = false;
 let analysisFinished = false;
 let currentAnalysisId = 0;
