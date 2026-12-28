@@ -13,6 +13,10 @@
    生徒画面では診断情報を非表示
    教師用表示に切り替えると再表示
 ===================================================== */
+/* ========================================
+   生徒用画面：教師用診断情報を非表示
+   教師用診断表示に切り替えると表示
+======================================== */
 
 body:not(.teacher-mode) #appDiagnostic,
 body:not(.teacher-mode) #poseScriptLoadDiagnostic,
@@ -22,7 +26,12 @@ body:not(.teacher-mode) #handCoordinateDiagnostic,
 body:not(.teacher-mode) #phaseInfo,
 body:not(.teacher-mode) #kneeDebug,
 body:not(.teacher-mode) #status,
-body:not(.teacher-mode) #outputCanvas {
+body:not(.teacher-mode) #statusSection,
+body:not(.teacher-mode) #outputCanvas,
+
+/* 台上前転の詳細診断 */
+body:not(.teacher-mode) #forwardRollTestBtn,
+body:not(.teacher-mode) #forwardRollTestResult {
     display: none !important;
 }
 </style>
