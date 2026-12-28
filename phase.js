@@ -1491,15 +1491,18 @@ function detectLanding(
 // 診断情報表示
 // ============================================================
 
-function showPhaseDiagnostic(
-    result
-) {
+// ============================================================
+// 診断情報表示 Ver2
+// 跳び箱座標が通常検出か推定座標かを表示
+// ※採点・着手選択ロジックには影響しない
+// ============================================================
+
+function showPhaseDiagnostic(result) {
 
     let el =
         document.getElementById(
             "phaseDiagnostic"
         );
-
 
     if (!el) {
 
@@ -1531,7 +1534,6 @@ function showPhaseDiagnostic(
                 "phaseInfo"
             );
 
-
         if (
             phaseInfo &&
             phaseInfo.parentElement
@@ -1551,21 +1553,57 @@ function showPhaseDiagnostic(
 
     }
 
-
     const candidates =
         result.handCandidates ||
         [];
 
+    // --------------------------------------------------------
+    // 選択された着手候補を取得
+    // --------------------------------------------------------
+
+    const selectedCandidate =
+        candidates.find(
+            c =>
+                c.frame ===
+                result.handContact
+        );
+
+    // --------------------------------------------------------
+    // 座標の状態を文字列化
+    // --------------------------------------------------------
+
+    function getVaultStatus(candidate) {
+
+        if (!candidate) {
+            return "情報なし";
+        }
+
+        if (
+            candidate.vaultBoxEstimated
+        ) {
+            return "推定座標";
+        }
+
+        if (
+            candidate.vaultBoxDetected
+        ) {
+            return "通常検出";
+        }
+
+        return "検出なし";
+    }
+
+    // --------------------------------------------------------
+    // 着手候補一覧
+    // --------------------------------------------------------
 
     let html = "";
-
 
     const displayCount =
         Math.min(
             candidates.length,
             20
         );
-
 
     for (
         let i = 0;
@@ -1576,27 +1614,36 @@ function showPhaseDiagnostic(
         const c =
             candidates[i];
 
+        const status =
+            getVaultStatus(c);
+
+        const measured =
+            Number.isFinite(
+                c.measured
+            )
+                ? c.measured.toFixed(3)
+                : "-";
+
+        const selectedMark =
+            c.frame === result.handContact
+                ? " ★選択"
+                : "";
 
         html += `
             候補${i + 1}：
             ${c.frame}
             フレーム　
-            実測値
-            ${
-                Number.isFinite(
-                    c.measured
-                )
-                    ? c.measured.toFixed(3)
-                    : "-"
-            }
-            　
-            着手らしさ
-            ${c.score}
+            実測値：
+            ${measured}　
+            着手らしさ：
+            ${c.score}　
+            跳び箱座標：
+            <strong>${status}</strong>
+            ${selectedMark}
             <br>
         `;
 
     }
-
 
     if (
         candidates.length >
@@ -1611,6 +1658,18 @@ function showPhaseDiagnostic(
 
     }
 
+    // --------------------------------------------------------
+    // 選択フレームの座標状態
+    // --------------------------------------------------------
+
+    const selectedStatus =
+        getVaultStatus(
+            selectedCandidate
+        );
+
+    // --------------------------------------------------------
+    // 画面表示
+    // --------------------------------------------------------
 
     el.innerHTML = `
 
@@ -1630,6 +1689,11 @@ function showPhaseDiagnostic(
             result.handContact ??
             "-"
         }
+
+        <br>
+
+        選択フレームの跳び箱座標：
+        <strong>${selectedStatus}</strong>
 
         <br>
 
