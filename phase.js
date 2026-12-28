@@ -1844,6 +1844,64 @@ console.log(
 
 
     // ========================================================
+    // 着手位置の測定信頼性を判定
+    // 推定された跳び箱座標による実測値は採点に使用しない
+    // ========================================================
+
+    let handMeasurementReliable = false;
+
+    let handMeasurementStatus = "測定不能";
+
+    let reliableHandMeasured = NaN;
+
+    if (selected) {
+
+        const selectedFrame =
+            frames[selected.frame];
+
+        const isEstimated =
+            !!(
+                selectedFrame &&
+                selectedFrame.vaultBoxEstimated
+            );
+
+        const isDetected =
+            !!(
+                selectedFrame &&
+                selectedFrame.vaultBoxDetected
+            );
+
+        if (
+            isDetected &&
+            !isEstimated &&
+            Number.isFinite(selected.measured)
+        ) {
+
+            handMeasurementReliable = true;
+
+            handMeasurementStatus = "通常検出による測定";
+
+            reliableHandMeasured =
+                selected.measured;
+
+        } else if (isEstimated) {
+
+            handMeasurementReliable = false;
+
+            handMeasurementStatus = "推定座標のため判定保留";
+
+        } else {
+
+            handMeasurementReliable = false;
+
+            handMeasurementStatus = "測定不能";
+
+        }
+
+    }
+
+
+    // ========================================================
     // 候補がない場合
     // ========================================================
 
@@ -1956,33 +2014,42 @@ const fallbackMeasured =
     // 最終結果
     // ========================================================
 
-    const result = {
+const result = {
 
-        takeOff:
-            takeOff,
+    takeOff:
+        takeOff,
 
-        handContact:
-            selected.frame,
+    handContact:
+        selected.frame,
 
-        highestHip:
-            highestHip,
+    highestHip:
+        highestHip,
 
-        landing:
-            landing,
+    landing:
+        landing,
 
-        handMeasured:
-            selected.measured,
+    // 推定座標による測定値は採点用として渡さない
+    handMeasured:
+        reliableHandMeasured,
 
-        selectionScore:
-            selected.selectionScore,
+    // 測定信頼性
+    handMeasurementReliable:
+        handMeasurementReliable,
 
-        handCandidates:
-            candidates,
+    handMeasurementStatus:
+        handMeasurementStatus,
 
-        fallback:
-            false
+    // 動作判定の情報は維持
+    selectionScore:
+        selected.selectionScore,
 
-    };
+    handCandidates:
+        candidates,
+
+    fallback:
+        false
+
+};
 
 
     lastPhaseResult =
@@ -2031,6 +2098,16 @@ const fallbackMeasured =
         "着手実測値:",
         result.handMeasured
     );
+
+console.log(
+    "着手位置の測定状態:",
+    result.handMeasurementStatus
+);
+
+console.log(
+    "着手位置の測定信頼性:",
+    result.handMeasurementReliable
+);
 
     console.log(
         "選択スコア:",
