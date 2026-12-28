@@ -33,8 +33,10 @@
 
         MIN_CONFIDENCE: 0.35,
 
-        // 踏切
+               // 踏切
         TAKEOFF_MOVEMENT_THRESHOLD: 0.02,
+        TAKEOFF_HIP_RISE_EXCELLENT: 0.02,
+        TAKEOFF_ANKLE_RISE_MINIMUM: -0.01,
 
         // 着手
         HAND_X_DIFFERENCE_EXCELLENT: 0.15,
