@@ -1362,17 +1362,79 @@ console.log("Ver10.1：ウォームアップ後、本番解析を開始します
 
                     activeFrameTime = targetTime;
 
-                    // 跳び箱検出
-                    activeVaultBoxResult = null;
+                   // ------------------------------------------------
+// 跳び箱検出
+// 一時的に人物に隠れた場合は直前の正常座標を使用
+// ------------------------------------------------
 
-                    if (
-                        typeof window.detectVaultBox === "function"
-                    ) {
+// 新しい動画の解析開始時にキャッシュをリセット
+if (frameIndex === 0) {
+    window.__lastValidVaultBoxResult = null;
+}
 
-                        activeVaultBoxResult =
-                            window.detectVaultBox(activeFrameCanvas);
+activeVaultBoxResult = null;
 
-                    }
+if (
+    typeof window.detectVaultBox === "function"
+) {
+
+    // 現在のフレームで跳び箱を検出
+    const currentVaultResult =
+        window.detectVaultBox(activeFrameCanvas);
+
+    // 正常検出できた場合
+    if (
+        currentVaultResult &&
+        currentVaultResult.detected === true &&
+        currentVaultResult.normalized &&
+        Number.isFinite(currentVaultResult.normalized.x) &&
+        Number.isFinite(currentVaultResult.normalized.y) &&
+        Number.isFinite(currentVaultResult.normalized.width) &&
+        Number.isFinite(currentVaultResult.normalized.height)
+    ) {
+
+        // 正常検出結果を保存
+        window.__lastValidVaultBoxResult = {
+            ...currentVaultResult,
+            normalized: {
+                ...currentVaultResult.normalized
+            }
+        };
+
+        activeVaultBoxResult =
+            window.__lastValidVaultBoxResult;
+
+    }
+
+    // 検出できなかった場合
+    else if (
+        window.__lastValidVaultBoxResult
+    ) {
+
+        // 直前の正常検出座標を一時利用
+        activeVaultBoxResult = {
+            ...window.__lastValidVaultBoxResult,
+
+            normalized: {
+                ...window.__lastValidVaultBoxResult.normalized
+            },
+
+            detected: true,
+            estimated: true,
+            message:
+                "人物による一時的な遮蔽のため、直前の検出座標を使用しています。"
+        };
+
+    }
+
+    // まだ正常検出したことがない場合
+    else {
+
+        activeVaultBoxResult = currentVaultResult;
+
+    }
+
+}
 
                     // ------------------------------------------------
                     // MediaPipe送信
