@@ -168,7 +168,8 @@
     }
 
     function showTakeOffDiagnostics(target, phase) {
-        const section = createElement("section");
+       const section = createElement("section");
+section.id = "takeOffDiagnostics";
 
         section.style.cssText =
             "margin-top:18px;padding:12px;" +

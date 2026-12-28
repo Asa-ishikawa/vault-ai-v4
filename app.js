@@ -1028,10 +1028,7 @@ async function finishAnalysis(analysisId) {
                 return;
             }
 
-            console.log(
-                "台上前転・動作特徴量分析結果",
-                metricsResult
-            );
+        
 
             setStatus("台上前転のDスコアを計算しています...");
 
