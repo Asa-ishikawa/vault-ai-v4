@@ -1308,69 +1308,66 @@ async function saveCurrentResult() {
     const phase = currentScoringResult.phase || {};
     const isForwardRoll = skill === "台上前転";
 
-  
-let dScore = null;
-let eScore = null;
-let totalScore = null;
-let enteredEScore = getFiniteNumber(eScoreElement?.value);
-const maxEScore = getEScoreMax(skill);
+    let dScore = null;
+    let eScore = null;
+    let totalScore = null;
 
-if (isForwardRoll) {
-    const complete =
-        currentScoringResult.isComplete === true &&
-        getFiniteNumber(currentScoringResult.fullScore) !== null;
+    const enteredEScore = getFiniteNumber(eScoreElement?.value);
+    const maxEScore = getEScoreMax(skill);
 
-    if (complete) {
-        dScore = Number(currentScoringResult.fullScore);
-        eScore = enteredEScore;
+    if (isForwardRoll) {
 
-        if (
-            eScore === null ||
-            eScore < 0 ||
-            eScore > maxEScore
-        ) {
-            throw new Error(
-                `台上前転のEスコアは0～${maxEScore}の範囲で入力してください。`
-            );
-        }
+        const complete =
+            currentScoringResult.isComplete === true &&
+            getFiniteNumber(currentScoringResult.fullScore) !== null;
 
-        totalScore = dScore + eScore;
-    } else {
-        // 判定保留の場合は確定D/E/総合得点を保存しない
-        dScore = null;
-        eScore = null;
-        totalScore = null;
-    }
-} else {
-    dScore = getFiniteNumber(currentScoringResult.score);
-    eScore = enteredEScore;
+        if (complete) {
+            dScore = Number(currentScoringResult.fullScore);
+            eScore = enteredEScore;
 
-    if (dScore === null) {
-        throw new Error("Dスコアを取得できません。");
-    }
+            if (
+                eScore === null ||
+                eScore < 0 ||
+                eScore > maxEScore
+            ) {
+                throw new Error(
+                    `台上前転のEスコアは0～${maxEScore}の範囲で入力してください。`
+                );
+            }
 
-    if (
-        eScore === null ||
-        eScore < 0 ||
-        eScore > maxEScore
-    ) {
-        throw new Error(
-            `Eスコアは0～${maxEScore}の範囲で入力してください。`
-        );
-    }
-
-    totalScore = dScore + eScore;
-}
-
-
-      
-        // DスコアとEスコアが確定している場合だけ合計点を計算
-        // 判定保留の場合は、得点をnullのまま保存する
-        if (dScore !== null && eScore !== null) {
             totalScore = dScore + eScore;
         } else {
+            dScore = null;
+            eScore = null;
             totalScore = null;
         }
+
+    } else {
+
+        dScore = getFiniteNumber(currentScoringResult.score);
+
+        if (dScore !== null) {
+            eScore = enteredEScore;
+
+            if (
+                eScore === null ||
+                eScore < 0 ||
+                eScore > maxEScore
+            ) {
+                throw new Error(
+                    `Eスコアは0～${maxEScore}の範囲で入力してください。`
+                );
+            }
+
+            totalScore = dScore + eScore;
+
+        } else {
+            // Dスコアが判定保留の場合も記録を保存する
+            dScore = null;
+            eScore = null;
+            totalScore = null;
+        }
+    }
 
     const record = {
         className,
@@ -1379,16 +1376,22 @@ if (isForwardRoll) {
         date: getTodayString(),
         savedAt: new Date().toISOString(),
 
-        dScore: dScore === null ? null : Number(dScore.toFixed(1)),
-        eScore: eScore === null ? null : Number(eScore.toFixed(1)),
+        dScore: dScore === null
+            ? null
+            : Number(dScore.toFixed(1)),
+
+        eScore: eScore === null
+            ? null
+            : Number(eScore.toFixed(1)),
+
         totalScore: totalScore === null
             ? null
             : Number(totalScore.toFixed(1)),
 
-        // 判定保留の記録も後から確認できるようにする
+        // 判定保留の場合は未完了として保存
         isComplete: isForwardRoll
             ? currentScoringResult.isComplete === true
-            : true,
+            : dScore !== null,
 
         provisionalScore: isForwardRoll
             ? getFiniteNumber(currentScoringResult.score)
@@ -1426,9 +1429,8 @@ if (isForwardRoll) {
     };
 
     return await window.VaultStorage.saveResult(record);
-
-
 }
+
 // ============================================================
 // 保存ボタン
 // ============================================================
